@@ -27,7 +27,17 @@ final class MenuBarStatusUITests: XCTestCase {
                     } else {
                         chrome.typeKey(.escape, modifierFlags: [])
                     }
-                    chrome.typeKey("w", modifierFlags: [.command, .shift])
+                    let ownedWindow = chrome.windows.matching(
+                        NSPredicate(format: "title CONTAINS %@", title)
+                    ).firstMatch
+                    // Resolve the window's own controls, with Close first, rather
+                    // than the tab or toolbar buttons nested in its content view.
+                    let closeButton = ownedWindow.children(matching: .button).firstMatch
+                    XCTAssertTrue(closeButton.waitForExistence(timeout: 5))
+                    if closeButton.exists {
+                        closeButton.click()
+                        XCTAssertTrue(ownedWindow.waitForNonExistence(timeout: 5))
+                    }
                 } else {
                     chrome.typeKey(.escape, modifierFlags: [])
                 }
