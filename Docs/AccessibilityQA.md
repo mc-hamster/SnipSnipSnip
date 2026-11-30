@@ -43,7 +43,7 @@ Repeat the essential workflow pass with:
 
 ## Capture surfaces
 
-- [ ] With another app in full screen, reveal the menu bar and click the SnipSnipSnip scissors icon. Open a submenu, then press Escape. The first click opens the menu and dismissal leaves the full-screen app in place. Repeat with the SnipSnipSnip main window closed.
+- [ ] With Chrome in full screen on a blank page, reveal the menu bar and click the SnipSnipSnip scissors icon. The menu is visibly above Chrome and its commands are clickable. Open a submenu, then press Escape. The first click opens the menu and dismissal leaves Chrome in full screen. Repeat with the SnipSnipSnip main window closed, keyboard menu-bar navigation, and the pointer on a second display.
 - [ ] With the main window closed in Pro, choose Guide > Record a Guide… from the scissors menu. The main window opens with Guide setup. Repeat with the global Guide shortcut.
 - [ ] With the pointer on a second display, focus Window in the capture header by keyboard and open its menu. It appears beside the Window button and supports selection and Escape.
 - [ ] Region capture announces instructions, dimensions, commit mode, Capture, and Cancel or precision controls.

@@ -147,6 +147,21 @@ For a focused local diagnosis, repeat `--only-testing` with XCTest identifiers.
 The generated runner is a developer-only build product; its certificate-free
 CI signing change never affects the shipped application or release archives.
 
+For menu-bar testing with synthetic data, launch the Debug app normally with
+both `--snipsnipsnip-composition-ui-testing` and
+`--snipsnipsnip-menu-bar-ui-testing`. The second argument initializes the
+production status menu while the first keeps capture inputs and stored state
+inside the disposable fixture. Ordinary composition tests leave the menu
+unconfigured. `MenuBarStatusUITests` checks the real menu on the desktop and,
+on macOS 27 with Chrome already running, opens a disposable blank Chrome
+window to check full-screen visibility, repeated opening, Escape dismissal,
+and app-mode restoration with the Dev main window both open and closed, plus
+keyboard selection of Open SnipSnipSnip. Each Chrome fixture has a unique title
+so cleanup targets that window even after the editor moves to the foreground. It
+checks actual window-server visibility because inactive menu items may
+report `isHittable=false` even while displayed. For manual full-screen QA,
+also check submenus, command selection, keyboard navigation, and another display.
+
 ## Automation sample matrix
 
 `validate-automation-samples.py` executes the existing CLI, AppleScript, or URL sample

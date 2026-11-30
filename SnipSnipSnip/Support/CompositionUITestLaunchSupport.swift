@@ -13,6 +13,7 @@ import SwiftUI
 @MainActor
 enum CompositionUITestLaunchSupport {
     static let launchArgument = "--snipsnipsnip-composition-ui-testing"
+    static let menuBarLaunchArgument = "--snipsnipsnip-menu-bar-ui-testing"
     static let appStoreScreenshotLaunchArgument =
         "--snipsnipsnip-app-store-screenshots"
     static let runIdentifierEnvironmentKey = "SNIPSNIPSNIP_UI_TEST_RUN_ID"
@@ -38,6 +39,10 @@ enum CompositionUITestLaunchSupport {
 
     static var isEnabled: Bool {
         ProcessInfo.processInfo.arguments.contains(launchArgument)
+    }
+
+    static var includesMenuBar: Bool {
+        isEnabled && ProcessInfo.processInfo.arguments.contains(menuBarLaunchArgument)
     }
 
     static var isCapturingAppStoreScreenshots: Bool {

@@ -776,7 +776,11 @@ struct SnipSnipSnipApp: App {
             guide: model.guide,
             documents: model.documents
         )
-        if !AppModel.isRunningUnitTests {
+        var shouldConfigureMenuBar = !AppModel.isRunningUnitTests
+#if DEBUG
+        shouldConfigureMenuBar = shouldConfigureMenuBar || CompositionUITestLaunchSupport.includesMenuBar
+#endif
+        if shouldConfigureMenuBar {
             MenuBarStatusController.shared.configure(
                 lifecycle: model.lifecycle,
                 capture: model.capture,
@@ -791,6 +795,8 @@ struct SnipSnipSnipApp: App {
                 consumeOnboardingWindowPresentationFlag: model.lifecycle.consumeOnboardingWindowPresentationFlag,
                 consumeMainWindowPresentationFlag: model.lifecycle.consumeMainWindowPresentationFlag
             )
+        }
+        if !AppModel.isRunningUnitTests {
             model.quickControlsCoordinator.activate()
         }
         AutomationAppleScriptBridge.configure(

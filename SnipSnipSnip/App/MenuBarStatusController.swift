@@ -17,6 +17,7 @@ final class MenuBarStatusController: NSObject, NSMenuDelegate {
     private let timerMenu = NSMenu(title: "Timer")
     private let regionCaptureSettingsMenu = NSMenu(title: "Region Capture Settings")
     private var cancellables: Set<AnyCancellable> = []
+    private var menuPresenter: MenuBarMenuPresenter?
     private var isMainMenuOpen = false
     private weak var lifecycle: AppLifecycleModel?
     private weak var capture: CaptureWorkflowModel?
@@ -66,7 +67,10 @@ final class MenuBarStatusController: NSObject, NSMenuDelegate {
             button.toolTip = AppBranding.displayName
         }
 
-        statusItem.menu = menu
+        menuPresenter = MenuBarMenuPresenter(statusItem: statusItem, menu: menu) { [weak self] in
+            self?.rebuildMainMenu()
+            self?.capture?.refreshAvailableWindows(includeThumbnails: true)
+        }
     }
 
     func configure(
@@ -156,9 +160,6 @@ final class MenuBarStatusController: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         switch menu {
-        case self.menu:
-            rebuildMainMenu()
-            capture?.refreshAvailableWindows(includeThumbnails: true)
         case windowCaptureMenu:
             rebuildWindowCaptureMenu()
         case capturePresetsMenu:

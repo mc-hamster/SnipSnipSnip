@@ -102,6 +102,10 @@ Use one product vocabulary across the main window, setup flows, menus, editors, 
 - Keep Cancel secondary and provide only one prominent completion action. Bound Guide setup, Advanced Step Edit, Guide export, and Video export sheets to the invoking display’s available work area; keep the title and completion footer visible while the form scrolls.
 - Use radio groups or pickers for mutually exclusive choices and show contextual detail near the selection.
 
+### Menu-bar commands
+
+- Open the scissors menu in the current Space, including over another app in full screen, using the status item's native `NSMenu`. Prepare its contents before tracking starts. When the editor has made SnipSnipSnip a regular app and it is in the background, temporarily use accessory presentation for menu tracking, then restore the prior app mode on dismissal. Preserve native highlighting, submenus, keyboard navigation, and Escape dismissal without activating the main window. Restore the editor's regular app mode after tracking.
+
 ### Quick Controls
 
 - **Quick Controls** is an optional desktop palette for a person's most-used SnipSnipSnip actions. It is an entry point into existing capture, creation, recording, clipboard, and screen-tool workflows; it must not reimplement those workflows or introduce alternate settings for them.
