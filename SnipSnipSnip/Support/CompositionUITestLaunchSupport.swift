@@ -42,7 +42,11 @@ enum CompositionUITestLaunchSupport {
     }
 
     static var includesMenuBar: Bool {
-        isEnabled && ProcessInfo.processInfo.arguments.contains(menuBarLaunchArgument)
+        includesMenuBar(in: ProcessInfo.processInfo.arguments)
+    }
+
+    static func includesMenuBar(in arguments: [String]) -> Bool {
+        arguments.contains(launchArgument) && arguments.contains(menuBarLaunchArgument)
     }
 
     static var isCapturingAppStoreScreenshots: Bool {

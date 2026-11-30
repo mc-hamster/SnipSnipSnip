@@ -1,4 +1,5 @@
 import XCTest
+@testable import SnipSnipSnip
 
 final class ProjectVersionAlignmentTests: XCTestCase {
     private var repositoryRoot: URL {
@@ -198,7 +199,10 @@ final class ProjectVersionAlignmentTests: XCTestCase {
             encoding: .utf8
         )
         let testGuard = try XCTUnwrap(
-            appSource.range(of: "if !AppModel.isRunningUnitTests")
+            appSource.range(of: "var shouldConfigureMenuBar = !AppModel.isRunningUnitTests")
+        )
+        let menuBarGuard = try XCTUnwrap(
+            appSource.range(of: "if shouldConfigureMenuBar {")
         )
         let menuBarConfiguration = try XCTUnwrap(
             appSource.range(of: "MenuBarStatusController.shared.configure(")
@@ -206,10 +210,28 @@ final class ProjectVersionAlignmentTests: XCTestCase {
 
         XCTAssertLessThan(
             testGuard.lowerBound,
+            menuBarGuard.lowerBound
+        )
+        XCTAssertLessThan(
+            menuBarGuard.lowerBound,
             menuBarConfiguration.lowerBound,
             "The XCTest app host must not start the menu bar's live window-thumbnail refresh."
         )
     }
+
+#if DEBUG
+    @MainActor
+    func testMenuBarUIFixtureRequiresBothExplicitLaunchArguments() {
+        let composition = CompositionUITestLaunchSupport.launchArgument
+        let menuBar = CompositionUITestLaunchSupport.menuBarLaunchArgument
+
+        XCTAssertFalse(CompositionUITestLaunchSupport.includesMenuBar(in: []))
+        XCTAssertFalse(CompositionUITestLaunchSupport.includesMenuBar(in: [composition]))
+        XCTAssertFalse(CompositionUITestLaunchSupport.includesMenuBar(in: [menuBar]))
+        XCTAssertTrue(CompositionUITestLaunchSupport.includesMenuBar(in: [composition, menuBar]))
+        XCTAssertTrue(CompositionUITestLaunchSupport.includesMenuBar(in: [menuBar, composition]))
+    }
+#endif
 
     func testAppHostedUnitTestsUseIsolatedClipboardAndRecoveryStores() throws {
         let launchSupport = try String(
