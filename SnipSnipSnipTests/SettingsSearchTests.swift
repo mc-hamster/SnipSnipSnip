@@ -29,6 +29,12 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(SettingsSearchResult.search("never-a-setting", capabilities: capabilities).isEmpty)
     }
 
+    func testReviewAndDirectFeedbackHaveDistinctSearchTargets() {
+        XCTAssertEqual(SettingsSearchResult.search("ratings", capabilities: capabilities).first?.id, "general.rate")
+        XCTAssertEqual(SettingsSearchResult.search("send feedback", capabilities: capabilities).first?.id, "general.feedback")
+        XCTAssertEqual(AppLinks.appStoreReview.absoluteString, "https://apps.apple.com/app/id6761775175?action=write-review")
+    }
+
     func testWindowSearchMatchesAppAndTitleWithoutChangingWindowOrder() {
         func window(_ id: UInt32, app: String, title: String) -> CaptureWindowSummary {
             CaptureWindowSummary(id: id, ownerName: app, ownerPID: 100, title: title,

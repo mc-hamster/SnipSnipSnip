@@ -62,6 +62,41 @@ final class SSSVideoDocumentTests: XCTestCase {
                 }
         }
 
+    func testVideoPackageLoadsNestedAssetsAndRejectsUnconfinedReferences() throws {
+        let root = try makeTemporaryTestDirectory()
+        let source = try writeTemporaryMediaFile(at: root.appendingPathComponent("source.mp4"))
+        let package = root.appendingPathComponent("Fixture.sssvideo", isDirectory: true)
+        let document = EditableVideoDocument(recording: makeRecording(sourceURL: source),
+                                             session: VideoEditorSession(trimStartSeconds: 0, trimEndSeconds: 1, posterTimeSeconds: 0))
+        try SSSVideoDocumentPackage.save(document: document, posterImage: makeCoordinateImage(width: 8, height: 8), to: package)
+        let manifest = package.appendingPathComponent("document.json")
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: manifest)) as? [String: Any])
+        let resources = package.appendingPathComponent("resources", isDirectory: true)
+        try FileManager.default.createDirectory(at: resources, withIntermediateDirectories: false)
+        for name in ["media.mp4", "poster.png"] {
+            try FileManager.default.moveItem(at: package.appendingPathComponent(name), to: resources.appendingPathComponent(name))
+        }
+        let valid = ["media": "resources/media.mp4", "posterImage": "resources/poster.png"]
+        func saveAssets(_ assets: [String: String]) throws {
+            json["assets"] = assets
+            try JSONSerialization.data(withJSONObject: json).write(to: manifest)
+        }
+        try saveAssets(valid)
+        XCTAssertEqual(try SSSVideoDocumentPackage.load(from: package).recording.sourceURL.lastPathComponent, "media.mp4")
+        XCTAssertNotNil(try SSSVideoDocumentPackage.loadPosterImage(from: package))
+        let link = package.appendingPathComponent("external")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        for key in ["media", "posterImage"] {
+            for invalid in ["../source.mp4", "external/source.mp4", ""] {
+                var assets = valid
+                assets[key] = invalid
+                try saveAssets(assets)
+                XCTAssertThrowsError(try SSSVideoDocumentPackage.load(from: package))
+                if key == "posterImage" { XCTAssertNil(SSSVideoDocumentPackage.previewAssetURL(in: package)) }
+            }
+        }
+    }
+
     func testVideoEditorSessionNormalizationClampsToDurationAndTrimRange() {
         let session = VideoEditorSession(
             trimStartSeconds: -4,
@@ -361,20 +396,34 @@ final class SSSVideoDocumentTests: XCTestCase {
 
     func testOwnedTemporaryMediaCleanupKeepsExcludedAndUnrelatedFiles() throws {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let excludedURL = rootURL.appendingPathComponent(TemporaryVideoMediaManager.recordingOutputURL().lastPathComponent)
-        let staleRecordingURL = rootURL.appendingPathComponent(TemporaryVideoMediaManager.recordingOutputURL().lastPathComponent)
-        let staleExportURL = rootURL.appendingPathComponent(TemporaryVideoMediaManager.exportAttemptURL(format: .mp4).lastPathComponent)
+        let dev = TemporaryVideoMediaManager.namespaceDirectory(in: rootURL, namespace: AppNamespace(bundleIdentifier: AppNamespace.developmentBundleIdentifier))
+        let shipping = TemporaryVideoMediaManager.namespaceDirectory(in: rootURL, namespace: AppNamespace(bundleIdentifier: "com.oontz.SnipSnipSnip"))
+        XCTAssertNotEqual(dev, shipping)
+        let otherRun = shipping.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: otherRun, withIntermediateDirectories: true)
+        let otherMovie = otherRun.appendingPathComponent("SnipSnipSnip-\(UUID()).mp4")
+        try Data([1]).write(to: otherMovie)
+        let previousRun = dev.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let activeRun = dev.appendingPathComponent(TemporaryVideoMediaManager.currentRunID.uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: activeRun, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: previousRun, withIntermediateDirectories: true)
+        let activeSegment = activeRun.appendingPathComponent("SnipSnipSnip-\(UUID()).mp4")
+        let excludedURL = previousRun.appendingPathComponent("SnipSnipSnip-\(UUID()).mp4")
+        let staleRecordingURL = previousRun.appendingPathComponent("SnipSnipSnip-\(UUID()).mp4")
+        let staleExportURL = previousRun.appendingPathComponent("SnipSnipSnip-export-\(UUID()).mp4")
         let unrelatedURL = rootURL.appendingPathComponent("keep-me.mp4")
 
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: rootURL) }
 
-        for url in [excludedURL, staleRecordingURL, staleExportURL, unrelatedURL] {
+        for url in [excludedURL, staleRecordingURL, staleExportURL, unrelatedURL, activeSegment] {
             try Data("video".utf8).write(to: url, options: .atomic)
         }
 
-        let deletedBytes = try VideoStorageGuardrails.cleanupOwnedTemporaryMedia(in: rootURL, excluding: [excludedURL])
+        let deletedBytes = try VideoStorageGuardrails.cleanupOwnedTemporaryMedia(in: dev, excluding: [excludedURL])
 
+        XCTAssertTrue(FileManager.default.fileExists(atPath: otherMovie.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: activeSegment.path))
         XCTAssertGreaterThan(deletedBytes, 0)
         XCTAssertTrue(FileManager.default.fileExists(atPath: excludedURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: staleRecordingURL.path))
@@ -530,7 +579,7 @@ final class SSSVideoDocumentTests: XCTestCase {
 
     @MainActor
     func testDiscardCurrentDocumentDeletesOwnedTemporaryRecordingFile() throws {
-        let sourceURL = try writeTemporaryMediaFile(named: TemporaryVideoMediaManager.recordingOutputURL().lastPathComponent)
+        let sourceURL = try writeTemporaryMediaFile(at: TemporaryVideoMediaManager.recordingOutputURL())
         let recoveryRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let defaultsSuiteName = "SSSVideoDocumentTests.\(UUID().uuidString)"
         let defaults = makeDefaults(named: defaultsSuiteName)
@@ -551,7 +600,7 @@ final class SSSVideoDocumentTests: XCTestCase {
 
     @MainActor
     func testSavingTemporaryRecordingSwitchesControllerToPackageMediaAndDeletesTempFile() async throws {
-        let sourceURL = try writeTemporaryMediaFile(named: TemporaryVideoMediaManager.recordingOutputURL().lastPathComponent)
+        let sourceURL = try writeTemporaryMediaFile(at: TemporaryVideoMediaManager.recordingOutputURL())
         let packageURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("sssvideo")
@@ -607,8 +656,8 @@ final class SSSVideoDocumentTests: XCTestCase {
         XCTAssertEqual(controller.currentTimeSeconds, 9)
     }
 
-    private func writeTemporaryMediaFile(named fileName: String? = nil) throws -> URL {
-        let url = fileName.map { FileManager.default.temporaryDirectory.appendingPathComponent($0) }
+    private func writeTemporaryMediaFile(at destination: URL? = nil) throws -> URL {
+        let url = destination
             ?? FileManager.default.temporaryDirectory
                 .appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension("mp4")

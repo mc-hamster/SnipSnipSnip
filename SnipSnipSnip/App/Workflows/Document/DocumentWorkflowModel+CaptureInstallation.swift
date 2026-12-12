@@ -5,17 +5,81 @@ extension DocumentWorkflowModel {
     func installCapturedScreenshot(
         _ result: CaptureWorkflowResult
     ) -> CaptureInstallationResult {
+        let installation = installScreenshot(result)
+        if !result.isPrivateCapture, result.automationInteractionPolicy == nil,
+           installation.controller?.isPrivateDocument == false {
+            appReview?.recordCapture(at: result.capture.capturedAt)
+        }
+        return installation
+    }
+
+    /// The capture, including any deferred output, waits for a durable checkpoint or the user's decision.
+    func prepareForScreenshotInstallation(_ result: CaptureWorkflowResult, completion: @escaping (Result<Void, Error>) -> Void) {
+        guard pendingEditorAction == nil, !isShowingUnsavedChangesPrompt else {
+            completion(.failure(AutomationExecutionError(code: .busy, message: "Finish the current document confirmation first.")))
+            return
+        }
+        let replacesDocument = result.intent == .newDocument || (result.isPrivateCapture && compositionTarget(for: result.intent) == nil)
+        guard replacesDocument else { completion(.success(())); return }
+        editorController?.commitPendingTextEdits()
+        updateDocumentChangeTracking()
+        guard hasUnsavedChanges else { completion(.success(())); return }
+
+        if let controller = editorController, !controller.isPrivateDocument {
+            Task { @MainActor in
+                guard let retained = await keepScreenshotInRecents(controller),
+                      editorController === controller,
+                      retained == AutosaveState(controller: controller, documentURL: currentDocumentURL) else {
+                    completion(.failure(AutomationExecutionError(code: .outputFailed, message: "The current screenshot could not be kept in Recent Snips.")))
+                    return
+                }
+                completion(.success(()))
+            }
+            return
+        }
+        guard result.automationInteractionPolicy != .never else {
+            completion(.failure(AutomationExecutionError(code: .confirmationRequired, message: "Save or discard the current document before capturing a new screenshot unattended.")))
+            return
+        }
+        let previousScreenshot = editorController
+        let previousVideo = videoEditorController
+        let previousGuide = guideEditorController
+        pendingEditorAction = { [weak self] in
+            guard let self else { completion(.failure(CancellationError())); return }
+            self.updateDocumentChangeTracking()
+            let sameDocument = self.editorController === previousScreenshot && self.videoEditorController === previousVideo
+                && self.guideEditorController === previousGuide
+            let empty = self.editorController == nil && self.videoEditorController == nil && self.guideEditorController == nil
+            guard (sameDocument || empty), !self.hasUnsavedChanges else {
+                completion(.failure(AutomationExecutionError(code: .busy, message: "The current document changed while the capture was pending.")))
+                return
+            }
+            completion(.success(()))
+        }
+        pendingEditorCancellation = { completion(.failure(CancellationError())) }
+        isShowingUnsavedChangesPrompt = true
+        requestMainWindowPresentation()
+    }
+
+    private func compositionTarget(for intent: CaptureIntent) -> EditorController? {
+        let generation: UUID
+        let target: UUID?
+        switch intent {
+        case .newDocument: return nil
+        case let .append(id, after): (generation, target) = (id, after)
+        case let .replace(id, item): (generation, target) = (id, item)
+        }
+        guard let controller = editorController, controller.documentGenerationID == generation else { return nil }
+        if let target, controller.snapshot.composition?.items.contains(where: { $0.id == target }) != true { return nil }
+        return controller
+    }
+
+    private func installScreenshot(_ result: CaptureWorkflowResult) -> CaptureInstallationResult {
         switch result.intent {
         case .newDocument:
             return .newDocument(installNewCapturedScreenshot(result))
-        case let .append(documentGenerationID, afterItemID):
-            guard let controller = editorController,
-                  controller.documentGenerationID
-                    == documentGenerationID,
-                  afterItemID == nil
-                    || controller.snapshot.composition?.items.contains(
-                        where: { $0.id == afterItemID }
-                    ) == true else {
+        case let .append(_, afterItemID):
+            guard let controller = compositionTarget(for: result.intent) else {
                 return handleStaleCompositionCapture(result)
             }
             return appendCapturedScreenshot(
@@ -23,13 +87,8 @@ extension DocumentWorkflowModel {
                 to: controller,
                 afterItemID: afterItemID
             )
-        case let .replace(documentGenerationID, itemID):
-            guard let controller = editorController,
-                  controller.documentGenerationID
-                    == documentGenerationID,
-                  controller.snapshot.composition?.items.contains(
-                      where: { $0.id == itemID }
-                  ) == true else {
+        case let .replace(_, itemID):
+            guard let controller = compositionTarget(for: result.intent) else {
                 return handleStaleCompositionCapture(result)
             }
             return replaceCapturedScreenshot(
@@ -120,7 +179,10 @@ extension DocumentWorkflowModel {
         _ result: CaptureWorkflowResult,
         completionRole: CaptureCompletionRole? = nil
     ) -> EditorController {
-        shelveCurrentDocumentForRecents()
+        if let current = editorController,
+           !hasUnsavedChanges || lastAutosavedState != AutosaveState(controller: current, documentURL: currentDocumentURL) {
+            shelveCurrentDocumentForRecents()
+        }
         let workflow = captureWorkflowConfiguration(
             for: completionRole ?? result.completionRole
         )

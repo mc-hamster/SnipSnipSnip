@@ -28,21 +28,29 @@ nonisolated final class GuideRecoveryStore: @unchecked Sendable {
 
     func newestRecoveryURL() -> URL? {
         lock.lock(); defer { lock.unlock() }
-        guard let urls = try? FileManager.default.contentsOfDirectory(
-                at: rootURL,
-                includingPropertiesForKeys: [.contentModificationDateKey],
-                options: [.skipsHiddenFiles]
-            ) else { return nil }
-        return urls.filter { $0.pathExtension.lowercased() == "sssguide" }.max {
-                let left = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                let right = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-                return left < right
-        }
+        return committedRecoveryURLs().first
+    }
+
+    private func committedRecoveryURLs() -> [URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: nil,
+                                                                options: [.skipsHiddenFiles])) ?? []
+        return urls.compactMap { url -> (url: URL, date: Date)? in
+            guard url.pathExtension.lowercased() == "sssguide" else { return nil }
+            let manifest = url.appendingPathComponent(SSSGuideDocumentPackage.manifestFilename)
+            guard let date = try? manifest.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
+            return (url, date)
+        }.sorted { $0.date > $1.date }.map(\.url)
     }
 
     func loadNewest() throws -> EditableGuideDocument? {
-        guard let url = newestRecoveryURL() else { return nil }
-        return try SSSGuideDocumentPackage.load(from: url, files: files)
+        lock.lock(); defer { lock.unlock() }
+        var firstError: Error?
+        for url in committedRecoveryURLs() {
+            do { return try SSSGuideDocumentPackage.load(from: url, files: files) }
+            catch { if firstError == nil { firstError = error } }
+        }
+        if let firstError { throw firstError }
+        return nil
     }
 
     func remove(projectID: UUID) {

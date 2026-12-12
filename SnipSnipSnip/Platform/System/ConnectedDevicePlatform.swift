@@ -434,15 +434,15 @@ private final class LiveConnectedDevicePreviewPlatformSession: NSObject, Connect
                     return
                 }
 
+                let outputURL: URL
                 do {
                     try self.configureMovieOutputIfNeeded()
+                    outputURL = try TemporaryVideoMediaManager.recordingOutputURL(format: .mp4)
                 } catch {
                     continuation.resume(throwing: error)
                     return
                 }
 
-                let outputURL = TemporaryVideoMediaManager.recordingOutputURL(format: .mp4)
-                try? FileManager.default.removeItem(at: outputURL)
                 self.recordingOutputURL = outputURL
                 self.recordingStartedAt = Date()
                 self.movieOutput.startRecording(to: outputURL, recordingDelegate: self)

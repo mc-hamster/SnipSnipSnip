@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 nonisolated enum VideoStorageError: LocalizedError {
@@ -65,31 +66,32 @@ nonisolated enum VideoStorageGuardrails {
         }
     }
 
-    static func ownedTemporaryMediaURLs(
-        fileManager: FileManager = .default,
-        in directoryURL: URL? = nil,
-        excluding excludedURLs: [URL] = []
-    ) throws -> [URL] {
-        let rootURL = (directoryURL ?? fileManager.temporaryDirectory).standardizedFileURL
-        let excluded = Set(excludedURLs.map { $0.standardizedFileURL })
-        let resourceKeys: Set<URLResourceKey> = [.isRegularFileKey, .nameKey]
-        let contents = try fileManager.contentsOfDirectory(
-            at: rootURL,
-            includingPropertiesForKeys: Array(resourceKeys),
-            options: [.skipsHiddenFiles]
-        )
-
-        return try contents.filter { candidateURL in
-            let standardizedCandidate = candidateURL.standardizedFileURL
-
-            guard !excluded.contains(standardizedCandidate) else {
-                return false
-            }
-
-            let values = try standardizedCandidate.resourceValues(forKeys: resourceKeys)
-            let fileName = values.name ?? standardizedCandidate.lastPathComponent
-            return values.isRegularFile == true && TemporaryVideoMediaManager.isOwnedTemporaryMediaFileName(fileName)
+    private static func runDirectories(fileManager: FileManager, root directoryURL: URL?, includingCurrentRun: Bool) throws -> [URL] {
+        let root = directoryURL ?? TemporaryVideoMediaManager.namespaceDirectory(in: fileManager.temporaryDirectory)
+        guard fileManager.fileExists(atPath: root.path) else { return [] }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let roots = try fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys))
+        return try roots.filter { run in
+            guard let id = UUID(uuidString: run.lastPathComponent),
+                  includingCurrentRun || id != TemporaryVideoMediaManager.currentRunID else { return false }
+            let properties = try run.resourceValues(forKeys: keys)
+            return properties.isDirectory == true && properties.isSymbolicLink != true
         }
+    }
+
+    private static func ownedFiles(in runs: [URL], fileManager: FileManager, excluding excludedURLs: [URL]) throws -> [URL] {
+        let excluded = Set(excludedURLs.map { $0.standardizedFileURL })
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        var media: [URL] = []
+        for run in runs {
+            let items = try fileManager.contentsOfDirectory(at: run, includingPropertiesForKeys: Array(keys))
+            for item in items where !excluded.contains(item.standardizedFileURL)
+                && TemporaryVideoMediaManager.isOwnedTemporaryMediaFileName(item.lastPathComponent) {
+                let properties = try item.resourceValues(forKeys: keys)
+                if properties.isRegularFile == true && properties.isSymbolicLink != true { media.append(item) }
+            }
+        }
+        return media
     }
 
     static func ownedTemporaryMediaSizeBytes(
@@ -98,7 +100,8 @@ nonisolated enum VideoStorageGuardrails {
         excluding excludedURLs: [URL] = []
     ) throws -> Int64 {
         let resourceKeys: Set<URLResourceKey> = [.fileSizeKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
-        let urls = try ownedTemporaryMediaURLs(fileManager: fileManager, in: directoryURL, excluding: excludedURLs)
+        let runs = try runDirectories(fileManager: fileManager, root: directoryURL, includingCurrentRun: true)
+        let urls = try ownedFiles(in: runs, fileManager: fileManager, excluding: excludedURLs)
 
         return try urls.reduce(into: Int64(0)) { total, url in
             let values = try url.resourceValues(forKeys: resourceKeys)
@@ -114,16 +117,20 @@ nonisolated enum VideoStorageGuardrails {
         excluding excludedURLs: [URL] = []
     ) throws -> Int64 {
         let resourceKeys: Set<URLResourceKey> = [.fileSizeKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
-        let urls = try ownedTemporaryMediaURLs(fileManager: fileManager, in: directoryURL, excluding: excludedURLs)
+        let runs = try runDirectories(fileManager: fileManager, root: directoryURL, includingCurrentRun: false)
+        let urls = try ownedFiles(in: runs, fileManager: fileManager, excluding: excludedURLs)
         var deletedBytes: Int64 = 0
 
         for url in urls {
             let values = try url.resourceValues(forKeys: resourceKeys)
             let fileSize = values.totalFileAllocatedSize ?? values.fileAllocatedSize ?? values.fileSize ?? 0
-            try? fileManager.removeItem(at: url)
-            deletedBytes += Int64(fileSize)
+            // A stale file can be read-only. The subsequent free-space check still owns admission.
+            if (try? fileManager.removeItem(at: url)) != nil {
+                deletedBytes += Int64(fileSize)
+            }
         }
 
+        for run in runs { _ = rmdir(run.path) } // Only empty, previous-run directories can be removed.
         return deletedBytes
     }
 

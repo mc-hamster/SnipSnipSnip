@@ -29,6 +29,12 @@ Opening a document waits for successful loading and any permitted unsaved-work
 decision before producing output. Unattended opening returns
 `confirmationRequired` when the current document is unsaved; cancellation returns
 `userCancelled`. A failed or cancelled open never exports the previous document.
+A new screenshot keeps the current non-private screenshot in Recent Snips before
+installing the capture. A failed checkpoint returns `outputFailed`. An unsaved Video,
+Guide, or Private screenshot requires a save decision. Unattended requests return
+`confirmationRequired`, and cancelling an interactive decision returns `userCancelled`
+for a request still awaiting its result. Output runs only after installation.
+Guide Step Images returns the actual numbered folder when the proposed name is taken.
 Interactive region/window capture retains its requested output, appearance, and
 Private Capture choice until selection completes. Cancellation clears that
 operation; a later capture cannot inherit its output. Interactive-only repeats

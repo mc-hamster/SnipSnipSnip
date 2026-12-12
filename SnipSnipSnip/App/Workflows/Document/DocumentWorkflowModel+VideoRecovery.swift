@@ -29,6 +29,7 @@ extension DocumentWorkflowModel {
     }
 
     func prepareForNewVideoRecording() async -> Bool {
+        guard pendingEditorAction == nil, !isShowingUnsavedChangesPrompt else { return false }
         guard (editorController != nil || videoEditorController != nil || guideEditorController != nil),
               hasUnsavedChanges else {
             return true

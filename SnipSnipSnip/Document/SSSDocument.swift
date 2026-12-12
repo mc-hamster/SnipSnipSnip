@@ -1309,23 +1309,7 @@ nonisolated enum SSSDocumentPackage {
             return expected
         }
 
-        guard !assetName.isEmpty,
-              !assetName.hasPrefix("/"),
-              !assetName.contains("\\") else {
-            throw SSSDocumentError.invalidAssetPath(assetName)
-        }
-
-        let components = assetName.split(separator: "/", omittingEmptySubsequences: false)
-        guard !components.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else {
-            throw SSSDocumentError.invalidAssetPath(assetName)
-        }
-
-        let root = packageURL.standardizedFileURL.resolvingSymlinksInPath()
-        let candidate = packageURL
-            .appendingPathComponent(assetName)
-            .standardizedFileURL
-            .resolvingSymlinksInPath()
-        guard candidate.path.hasPrefix(root.path + "/") else {
+        guard let candidate = PackageAssetPath.resolve(assetName, in: packageURL) else {
             throw SSSDocumentError.invalidAssetPath(assetName)
         }
         return candidate

@@ -54,11 +54,10 @@ extension CaptureWorkflowModel {
             request: .scrolling(region),
             isPrivateCapture: isPrivateCapture,
             runOptions: runOptions,
-            completionContext: completionContext
+            completionContext: completionContext,
+            onInstalled: { [weak self] in
+                if let warning = result.warnings.last { self?.dependencies.lifecycle.presentError(warning) }
+            }
         )
-
-        if let warning = result.warnings.last {
-            dependencies.lifecycle.presentError(warning)
-        }
     }
 }

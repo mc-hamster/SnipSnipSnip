@@ -1,5 +1,7 @@
 # Automation Sample Scripts
 
+Before running a sample that captures a new screenshot unattended, save or discard any open, unsaved Video, Guide, or Private screenshot. Otherwise the command returns `confirmationRequired`. Non-private screenshots are kept in Recent Snips.
+
 These samples demonstrate the script-file v1 automation surfaces exposed by
 SnipSnipSnip: CLI, AppleScript, and URL scheme. App Intents are documented as
 native Shortcuts actions in `Docs/Automation/README.md` rather than as GitHub

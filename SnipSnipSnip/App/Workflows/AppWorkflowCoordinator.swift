@@ -447,6 +447,7 @@ struct CaptureWorkflowResult {
     let completionRole: CaptureCompletionRole
     let allowsCapturePreview: Bool
     let automationRequest: AutomationRequest?
+    let automationInteractionPolicy: AutomationInteractionPolicy?
 
     init(
         capture: CapturedScreenshot,
@@ -462,7 +463,8 @@ struct CaptureWorkflowResult {
         intent: CaptureIntent,
         completionRole: CaptureCompletionRole = .standalone,
         allowsCapturePreview: Bool = false,
-        automationRequest: AutomationRequest? = nil
+        automationRequest: AutomationRequest? = nil,
+        automationInteractionPolicy: AutomationInteractionPolicy? = nil
     ) {
         self.capture = capture
         self.uiMapSourceCapture = uiMapSourceCapture
@@ -478,6 +480,7 @@ struct CaptureWorkflowResult {
         self.completionRole = completionRole
         self.allowsCapturePreview = allowsCapturePreview
         self.automationRequest = automationRequest
+        self.automationInteractionPolicy = automationRequest?.interactionPolicy ?? automationInteractionPolicy
     }
 }
 

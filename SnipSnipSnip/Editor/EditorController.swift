@@ -2542,7 +2542,8 @@ final class EditorController: ObservableObject {
         appearance: ScreenshotOutputAppearance,
         format: ImageExportFormat = .png,
         filenameTemplate: ScreenshotFilenameTemplate = ScreenshotFilenameTemplate.default,
-        exportOptions: ImageExportOptions = .default
+        exportOptions: ImageExportOptions = .default,
+        onSuccess: @escaping @MainActor () -> Void = {}
     ) {
         guard let exportID = outputActivity.beginExport() else { return }
         let input: EditorExportRenderInput
@@ -2554,7 +2555,7 @@ final class EditorController: ObservableObject {
         } catch {
             outputActivity.finishExport(id: exportID)
             reportOutputFailure(error, actionTitle: "Export Again…") { [weak self] in
-                self?.saveAnnotatedImage(appearance: appearance, format: format, filenameTemplate: filenameTemplate, exportOptions: exportOptions)
+                self?.saveAnnotatedImage(appearance: appearance, format: format, filenameTemplate: filenameTemplate, exportOptions: exportOptions, onSuccess: onSuccess)
             }
             return
         }
@@ -2583,6 +2584,7 @@ final class EditorController: ObservableObject {
                 activity.beginExportRendering(id: exportID)
                 let image = try await EditorExportRenderer.renderImage(from: input)
                 try await ImageExporter.write(image, format: format, to: url, options: exportOptions)
+                onSuccess()
                 self?.showNotice(EditorNotice(
                     message: String(
                         localized: "Exported \(format.label) to \(url.lastPathComponent)."
@@ -2594,7 +2596,7 @@ final class EditorController: ObservableObject {
                 let needsPNG: Bool
                 if case ImageExportError.transparentPresentationRequiresPNG = error { needsPNG = true } else { needsPNG = false }
                 self?.reportOutputFailure(error, actionTitle: needsPNG ? "Export PNG…" : "Export Again…") { [weak self] in
-                    self?.saveAnnotatedImage(appearance: appearance, format: needsPNG ? .png : format, filenameTemplate: filenameTemplate, exportOptions: exportOptions)
+                    self?.saveAnnotatedImage(appearance: appearance, format: needsPNG ? .png : format, filenameTemplate: filenameTemplate, exportOptions: exportOptions, onSuccess: onSuccess)
                 }
             }
         }

@@ -10,7 +10,8 @@ extension AppModelComposition {
         video: VideoWorkflowModel,
         archive: ArchiveWorkflowModel
     ) -> DocumentWorkflowModel {
-        DocumentWorkflowModel(
+        let history = context.recoveryStore.allHistoryEntries()
+        let documents = DocumentWorkflowModel(
             dependencies: DocumentWorkflowDependencies(
                 capabilities: context.environment.capabilities,
                 systemServices: context.environment.systemServices,
@@ -34,10 +35,26 @@ extension AppModelComposition {
             incompatibleDocumentCoordinator: context.overrides.incompatibleDocumentCoordinator,
             preferenceStore: context.preferenceStores.editor,
             pendingRecoverySession: context.pendingRecoverySession,
-            allCaptureHistoryEntries: context.recoveryStore.allHistoryEntries(limit: DocumentWorkflowConstants.captureHistoryLimit),
+            allCaptureHistoryEntries: Array(history.prefix(DocumentWorkflowConstants.captureHistoryLimit)),
             recentSnipEntries: context.recoveryStore.pendingRecoveryEntries(limit: DocumentWorkflowConstants.recentSnipLimit),
             recycleBinEntries: context.recoveryStore.recycledHistoryEntries(limit: DocumentWorkflowConstants.recycleBinLimit)
         )
+        #if APP_STORE_BUILD
+        documents.appReview = AppReviewCoordinator(
+            defaults: context.environment.defaults,
+            history: history,
+            now: context.environment.systemServices.clock.now()
+        ) { [weak capture, weak lifecycle, weak video] in
+            guard let capture, let lifecycle, let video else { return false }
+            return lifecycle.onboardingPresentationMode != .firstRun
+                && !capture.isWorking && !capture.isShowingWindowPicker
+                && !capture.isConnectedDeviceSessionActive && !capture.privateCaptureEnabled
+                && capture.captureRecovery == nil && lifecycle.errorMessage == nil
+                && capture.dependencies.permissions.permissionStatus.hasScreenRecording
+                && !video.blocksNewCapture && capture.guide?.isActive != true
+        }
+        #endif
+        return documents
     }
 
     static func makeToolWorkflow(context: AppModelCompositionContext) -> ToolWorkflowModel {

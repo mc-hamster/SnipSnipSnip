@@ -177,6 +177,7 @@ extension DocumentWorkflowModel {
                     return
                 }
                 self.finishCompositionExport(id: exportID)
+                self.considerAppReview(expectedEditor: controller)
                 var message = String(
                     localized: "Exported \(format.label) to \(destination.lastPathComponent)."
                 )

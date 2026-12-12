@@ -75,6 +75,67 @@ final class AppModelTests: XCTestCase {
         )
     }
 
+    func testAppReviewCreditsExistingCaptureSessionsOnceAcrossAllHistory() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        var history: [DocumentHistoryEntry] = []
+        for index in 0..<20 {
+            let date = now.addingTimeInterval(-Double(index) * day)
+            let session = UUID()
+            history.append(makeHistoryEntry(label: "Autosave", searchableText: "", sessionID: session, savedAt: date))
+            history.append(makeHistoryEntry(searchableText: "", sessionID: session, savedAt: date))
+        }
+        let partial = AppReviewProgress(history: Array(history.prefix(38)) + [history[1]], now: now)
+        XCTAssertEqual(partial.captureCount, 19)
+        XCTAssertFalse(partial.isEligible(at: now, version: "1"))
+        var progress = AppReviewProgress(history: history, now: now)
+        XCTAssertTrue(progress.isEligible(at: now, version: "1"))
+        progress.recordRequest(at: now, version: "1")
+        let restored = try JSONDecoder().decode(AppReviewProgress.self, from: JSONEncoder().encode(progress))
+        XCTAssertFalse(restored.isEligible(at: now.addingTimeInterval(121 * day), version: "1"))
+        XCTAssertFalse(restored.isEligible(at: now.addingTimeInterval(120 * day - 1), version: "2"))
+        XCTAssertTrue(restored.isEligible(at: now.addingTimeInterval(120 * day), version: "2"))
+    }
+
+    func testAppReviewNeedsThreeCaptureDaysAndAWeekOfUse() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        var progress = AppReviewProgress(history: [], now: start)
+        for _ in 0..<20 { progress.recordCapture(at: start) }
+        progress.recordCapture(at: start.addingTimeInterval(day))
+        XCTAssertFalse(progress.isEligible(at: start.addingTimeInterval(7 * day), version: "1"))
+        progress.recordCapture(at: start.addingTimeInterval(2 * day))
+        XCTAssertFalse(progress.isEligible(at: start.addingTimeInterval(7 * day - 1), version: "1"))
+        XCTAssertTrue(progress.isEligible(at: start.addingTimeInterval(7 * day), version: "1"))
+    }
+
+    func testAppReviewMigrationPersistsOnceAndSkipsPrivateCaptures() throws {
+        let name = "AppModelTests.appReview.\(UUID())"
+        let defaults = makeDefaults(named: name)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let model = AppModel(
+            defaults: defaults, recoveryStore: DocumentRecoveryStore(baseURL: root),
+            captureService: ScreenCaptureService(), shouldCheckCompatibilityOnLaunch: false,
+            shouldStartArchiveMaintenance: false
+        )
+        let history = [makeHistoryEntry(searchableText: "")]
+        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: history, now: Date()) { false }
+        model.documents.installCapturedScreenshot(makeCaptureWorkflowResult(
+            sourceName: "Private", intent: .newDocument, role: .standalone, isPrivateCapture: true
+        ))
+        model.documents.installCapturedScreenshot(makeCaptureWorkflowResult(
+            sourceName: "Public", intent: .newDocument, role: .standalone
+        ))
+        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: history, now: Date()) { false }
+        model.documents.appReview?.recordCapture(at: Date())
+        let data = try XCTUnwrap(defaults.data(forKey: "appReviewProgress"))
+        XCTAssertEqual(try JSONDecoder().decode(AppReviewProgress.self, from: data).captureCount, 3)
+    }
+
     func testArchiveMaintenanceCoalescesBurstRequestsIntoOneRun() async {
         let suiteName = "AppModelTests.archiveMaintenanceCoalescing"
         let defaults = makeDefaults(named: suiteName)

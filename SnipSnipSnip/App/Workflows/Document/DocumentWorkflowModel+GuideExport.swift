@@ -36,9 +36,7 @@ extension DocumentWorkflowModel {
     func promisedGuidePayload() -> PromisedFilePayload? {
         guard let controller = guideEditorController,
               let format = controller.project.exportSettings.formats.sorted(by: { $0.rawValue < $1.rawValue }).first else { return nil }
-        let document = controller.editableDocument(
-            previewImage: GuideRenderer.renderPreview(project: controller.project, images: controller.stepImages)
-        )
+        let document = controller.editableDocument()
         let fileExtension: String
         let contentType: UTType
         switch format {
@@ -54,13 +52,10 @@ extension DocumentWorkflowModel {
         let filename = "SnipSnipSnip-Guide-\(title.isEmpty ? "Untitled" : title).\(fileExtension)"
         return PromisedFilePayload(suggestedFilename: filename, contentType: contentType) { destination in
             if format == .stepImages {
-                let images = try await GuideExporter.export(document: document, format: .stepImages, directory: destination.deletingLastPathComponent())
-                let entries = try FileManager.default.contentsOfDirectory(at: images, includingPropertiesForKeys: nil).compactMap { url -> (String, Data)? in
-                    guard let data = try? Data(contentsOf: url) else { return nil }
-                    return (url.lastPathComponent, data)
-                }
-                try GuideZIPWriterForDragOut.write(entries: entries, to: destination)
-                try? FileManager.default.removeItem(at: images)
+                let workingDirectory = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString, isDirectory: true)
+                defer { try? FileManager.default.removeItem(at: workingDirectory) }
+                let images = try await GuideExporter.export(document: document, format: .stepImages, directory: workingDirectory)
+                try await GuideZIPWriter.writeFiles(in: images, to: destination)
                 return
             }
             let generated = try await GuideExporter.export(document: document, format: format, directory: destination.deletingLastPathComponent())
@@ -201,9 +196,7 @@ extension DocumentWorkflowModel {
         }
         let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? systemServices.files.temporaryDirectory
-        let document = controller.editableDocument(
-            previewImage: GuideRenderer.renderPreview(project: controller.project, images: controller.stepImages)
-        )
+        let document = controller.editableDocument()
         do {
             let url = try await GuideExporter.export(document: document, format: format.guideFormat, directory: directory)
             return .success(
@@ -223,23 +216,4 @@ extension DocumentWorkflowModel {
             return .failure(requestID: request.id, code: .outputFailed, message: error.localizedDescription)
         }
     }
-}
-
-nonisolated private enum GuideZIPWriterForDragOut {
-    static func write(entries: [(String, Data)], to url: URL) throws {
-        var output = Data(); var central = Data(); var offset: UInt32 = 0
-        for (name, data) in entries {
-            let nameData = Data(name.utf8); let crc = crc32(data); let size = UInt32(data.count)
-            var local = Data(); local.le(UInt32(0x04034b50)); local.le(UInt16(20)); local.le(UInt16(0)); local.le(UInt16(0)); local.le(UInt16(0)); local.le(UInt16(0)); local.le(crc); local.le(size); local.le(size); local.le(UInt16(nameData.count)); local.le(UInt16(0)); local.append(nameData); local.append(data)
-            output.append(local)
-            var record = Data(); record.le(UInt32(0x02014b50)); record.le(UInt16(20)); record.le(UInt16(20)); record.le(UInt16(0)); record.le(UInt16(0)); record.le(UInt16(0)); record.le(UInt16(0)); record.le(crc); record.le(size); record.le(size); record.le(UInt16(nameData.count)); record.le(UInt16(0)); record.le(UInt16(0)); record.le(UInt16(0)); record.le(UInt16(0)); record.le(UInt32(0)); record.le(offset); record.append(nameData); central.append(record)
-            offset += UInt32(local.count)
-        }
-        output.append(central); output.le(UInt32(0x06054b50)); output.le(UInt16(0)); output.le(UInt16(0)); output.le(UInt16(entries.count)); output.le(UInt16(entries.count)); output.le(UInt32(central.count)); output.le(offset); output.le(UInt16(0)); try output.write(to: url, options: .atomic)
-    }
-    private static func crc32(_ data: Data) -> UInt32 { var crc: UInt32 = 0xffffffff; for byte in data { crc ^= UInt32(byte); for _ in 0..<8 { crc = (crc >> 1) ^ (0xedb88320 & (0 &- (crc & 1))) } }; return crc ^ 0xffffffff }
-}
-
-nonisolated private extension Data {
-    mutating func le<T: FixedWidthInteger>(_ input: T) { var value = input.littleEndian; Swift.withUnsafeBytes(of: &value) { append(contentsOf: $0) } }
 }

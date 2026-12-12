@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 
 nonisolated struct DocumentHistoryEntry: Identifiable, Sendable {
@@ -113,7 +114,23 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
     private let folderAccess: ArchiveFolderAccess?
     private let rootURL: URL
     private let sessionsURL: URL
-    private let searchIndexURL: URL
+    // Resolved under accessLock on first use, after custom-folder access has been acquired.
+    private var resolvedSearchIndexURL: URL?
+    private var searchIndexURL: URL {
+        if let resolvedSearchIndexURL { return resolvedSearchIndexURL }
+        let legacy = rootURL.appendingPathComponent("search-index.json")
+        var candidate = legacy
+        var suffix = 1
+        while fileManager.fileExists(atPath: candidate.path) || (try? fileManager.destinationOfSymbolicLink(atPath: candidate.path)) != nil {
+            if isOwnedSearchIndex(candidate) { break }
+            // A custom history folder may contain an unrelated file with the legacy name.
+            let name = suffix == 1 ? ".snipsnipsnip-search-index.json" : ".snipsnipsnip-search-index-\(suffix).json"
+            candidate = sessionsURL.appendingPathComponent(name)
+            suffix += 1
+        }
+        resolvedSearchIndexURL = candidate
+        return candidate
+    }
     private let privacyExclusionsURL: URL
     private let checkpointPackageDidWrite: (@Sendable (UUID) -> Void)?
     private let checkpointSessionDidCommit: (@Sendable (UUID) -> Void)?
@@ -148,7 +165,6 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
         rootURL = baseURL ?? Self.defaultArchiveURL(fileManager: fileManager)
 
         sessionsURL = rootURL.appendingPathComponent("sessions", isDirectory: true)
-        searchIndexURL = rootURL.appendingPathComponent("search-index.json")
         privacyExclusionsURL = rootURL.appendingPathComponent(
             Self.privacyExclusionsDirectoryName,
             isDirectory: true
@@ -161,7 +177,7 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
                 return 0
             }
 
-            return try directorySize(at: rootURL)
+            return try ownedArchiveSize(sessions: allSessionRecords())
         }
     }
 
@@ -174,8 +190,8 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
         maximumSizeBytes: Int64
     ) throws -> DocumentArchivePruneResult {
         try withLockedAccess {
-            let archiveExists = fileManager.fileExists(atPath: rootURL.path)
-            var currentSize = archiveExists ? try directorySize(at: rootURL) : 0
+            let sessions = try allSessionRecords()
+            var currentSize = try ownedArchiveSize(sessions: sessions)
 
             guard maximumSizeBytes > 0, currentSize > maximumSizeBytes else {
                 return DocumentArchivePruneResult(
@@ -185,7 +201,6 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
             }
 
             var didPrune = false
-            let sessions = try allSessionRecords()
             let oldestFirstEntries = sessions
                 .flatMap { session in
                     session.checkpoints.map { historyEntry(from: $0, in: session) }
@@ -193,9 +208,9 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
                 .sorted { $0.savedAt < $1.savedAt }
 
             for entry in oldestFirstEntries where currentSize > maximumSizeBytes {
-                let sessionURL = sessionDirectory(for: entry.sessionID)
+                guard let session = try loadSessionRecord(id: entry.sessionID) else { continue }
                 let previousTrackedSize =
-                    (try archiveItemSize(at: sessionURL))
+                    (try ownedSessionSize(session))
                     + (try archiveItemSize(at: searchIndexURL))
 
                 try permanentlyDeleteHistoryEntry(entry)
@@ -205,7 +220,7 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
                 // every checkpoint deletion. This still accounts for shared
                 // composition captures released by the deletion.
                 let updatedTrackedSize =
-                    (try archiveItemSize(at: sessionURL))
+                    (try loadSessionRecord(id: entry.sessionID).map { try ownedSessionSize($0) } ?? 0)
                     + (try archiveItemSize(at: searchIndexURL))
                 currentSize = max(
                     0,
@@ -228,9 +243,99 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
                 return
             }
 
-            try fileManager.removeItem(at: rootURL)
-            try ensureRootDirectories()
+            let sessions = try allSessionRecords()
+            let metadata = try ownedArchiveMetadata()
+            // Readers can rebuild the cache from surviving manifests if clearing is interrupted.
+            if metadata.contains(searchIndexURL) { try fileManager.removeItem(at: searchIndexURL) }
+            for session in sessions { try removeSessionContents(for: session.id) }
+            for url in metadata where url != searchIndexURL { try fileManager.removeItem(at: url) }
             clearPrivacyExclusionRegistry()
+        }
+    }
+
+    // The selected directory can contain ordinary user files and other recovery stores.
+    private func ownedArchiveMetadata() throws -> [URL] {
+        var items = isOwnedSearchIndex(searchIndexURL) ? [searchIndexURL] : []
+        if isLocalArchiveItem(privacyExclusionsURL), fileManager.fileExists(atPath: privacyExclusionsURL.path) {
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey]
+            let markers = try fileManager.contentsOfDirectory(at: privacyExclusionsURL, includingPropertiesForKeys: Array(keys))
+            for marker in markers {
+                guard marker.pathExtension == Self.privacyExclusionFilenameExtension,
+                      UUID(uuidString: marker.deletingPathExtension().lastPathComponent) != nil,
+                      isLocalArchiveItem(marker), let values = try? marker.resourceValues(forKeys: keys),
+                      values.isRegularFile == true, values.fileSize == 0 else { continue }
+                items.append(marker)
+            }
+        }
+        return items
+    }
+
+    private func isOwnedSearchIndex(_ url: URL) -> Bool {
+        guard isLocalArchiveItem(url),
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let index = try? decoder.decode(RecoverySearchIndex.self, from: data) else { return false }
+        if let identifier = index.formatIdentifier { return identifier == RecoverySearchIndex.identifier }
+        // Previous versions did not tag their cache. Verify a recorded checkpoint before claiming it.
+        return index.entries.contains { entry in
+            guard let session = try? loadSessionRecord(id: entry.sessionID) else { return false }
+            return session.checkpoints.contains { $0.id == entry.id && $0.packageName == entry.packageName }
+        }
+    }
+
+    private func isLocalArchiveItem(_ url: URL) -> Bool {
+        let root = rootURL.standardizedFileURL
+        let path = url.standardizedFileURL.path
+        guard path.hasPrefix(root.path + "/") else { return false }
+        let relative = String(path.dropFirst(root.path.count + 1))
+        return url.resolvingSymlinksInPath().standardizedFileURL.path
+            == root.resolvingSymlinksInPath().appendingPathComponent(relative).standardizedFileURL.path
+    }
+
+    private func ownedSessionItems(_ session: RecoverySessionRecord) -> [URL] {
+        var files = [sessionMetadataURL(for: session.id)]
+        if session.baseImageName == Self.sharedBaseImageName {
+            files.append(sessionBaseImageURL(for: session.id))
+        }
+        let assets = sessionCompositionAssetsURL(for: session.id)
+        for id in Set(session.checkpoints.flatMap { $0.compositionAssetIDs ?? [] }) {
+            files.append(assets.appendingPathComponent("\(id.uuidString).png"))
+        }
+        let ownedFiles = files.filter {
+            isLocalArchiveItem($0) && (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
+        let directory = checkpointsDirectory(for: session.id)
+        let packages = session.checkpoints.map { directory.appendingPathComponent($0.packageName, isDirectory: true) }
+        return ownedFiles + packages.filter {
+            isLocalArchiveItem($0) && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }
+    }
+
+    private func ownedArchiveSize(sessions: [RecoverySessionRecord]) throws -> Int64 {
+        var total = try ownedArchiveMetadata().reduce(Int64(0)) { try $0 + archiveItemSize(at: $1) }
+        for session in sessions { total += try ownedSessionSize(session) }
+        return total
+    }
+
+    private func ownedSessionSize(_ session: RecoverySessionRecord) throws -> Int64 {
+        try ownedSessionItems(session).reduce(Int64(0)) { try $0 + archiveItemSize(at: $1) }
+    }
+
+    private func removeSessionContents(for sessionID: UUID) throws {
+        guard let session = try loadSessionRecord(id: sessionID) else { return }
+        let metadata = sessionMetadataURL(for: sessionID)
+        // Keep the ownership record until every other removal has succeeded, so a retry can finish.
+        for item in ownedSessionItems(session) where item != metadata {
+            try fileManager.removeItem(at: item)
+        }
+        try fileManager.removeItem(at: metadata)
+        for directory in [checkpointsDirectory(for: sessionID), sessionCompositionAssetsURL(for: sessionID), sessionDirectory(for: sessionID)] {
+            if isLocalArchiveItem(directory), fileManager.fileExists(atPath: directory.path) {
+                // rmdir is exclusive to empty directories, including if another file just appeared.
+                _ = rmdir(directory.path)
+            }
         }
     }
 
@@ -553,8 +658,8 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
                 session.checkpoints.removeAll { entryIDs.contains($0.id) }
 
                 if session.checkpoints.isEmpty {
-                    try? fileManager.removeItem(at: sessionDirectory(for: sessionID))
-                    try? removeSearchIndexEntries(for: sessionID)
+                    try removeSessionContents(for: session.id)
+                    try removeSearchIndexEntries(for: sessionID)
                     continue
                 }
 
@@ -604,8 +709,8 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
             let checkpoint = session.checkpoints.remove(at: checkpointIndex)
 
             if session.checkpoints.isEmpty {
-                try? fileManager.removeItem(at: sessionDirectory(for: entry.sessionID))
-                try? removeSearchIndexEntries(for: entry.sessionID)
+                try removeSessionContents(for: session.id)
+                try removeSearchIndexEntries(for: entry.sessionID)
                 return
             }
 
@@ -636,8 +741,8 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
             session.checkpoints.removeAll { $0.deletedAt != nil }
 
             if session.checkpoints.isEmpty {
-                try? fileManager.removeItem(at: sessionDirectory(for: entry.sessionID))
-                try? removeSearchIndexEntries(for: entry.sessionID)
+                try removeSessionContents(for: session.id)
+                try removeSearchIndexEntries(for: entry.sessionID)
                 return
             }
 
@@ -1224,6 +1329,7 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
     }
 
     private func ensureRootDirectories() throws {
+        guard isLocalArchiveItem(sessionsURL) else { throw CocoaError(.fileWriteNoPermission) }
         try fileManager.createDirectory(at: sessionsURL, withIntermediateDirectories: true)
     }
 
@@ -1303,13 +1409,22 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
     private func loadSessionRecord(fromDirectory directoryURL: URL) throws -> RecoverySessionRecord? {
         let metadataURL = directoryURL.appendingPathComponent("session.json")
 
-        guard fileManager.fileExists(atPath: metadataURL.path) else {
+        guard let directoryID = UUID(uuidString: directoryURL.lastPathComponent),
+              isLocalArchiveItem(metadataURL), fileManager.fileExists(atPath: metadataURL.path) else {
             return nil
         }
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(RecoverySessionRecord.self, from: Data(contentsOf: metadataURL))
+        let record = try decoder.decode(RecoverySessionRecord.self, from: Data(contentsOf: metadataURL))
+        guard record.id == directoryID,
+              isLocalArchiveItem(checkpointsDirectory(for: directoryID)),
+              record.checkpoints.allSatisfy({ checkpoint in
+                  let name = checkpoint.packageName as NSString
+                  return name.lastPathComponent == checkpoint.packageName && name.pathExtension.lowercased() == "sss"
+                      && !checkpoint.packageName.contains("\\") && !checkpoint.packageName.contains("\0")
+              }) else { throw CocoaError(.fileReadCorruptFile) }
+        return record
     }
 
     private func saveSessionRecord(_ proposedSession: RecoverySessionRecord) throws {
@@ -1448,7 +1563,9 @@ nonisolated final class DocumentRecoveryStore: @unchecked Sendable {
         try saveSearchIndex(index)
     }
 
-    private func saveSearchIndex(_ index: RecoverySearchIndex) throws {
+    private func saveSearchIndex(_ proposedIndex: RecoverySearchIndex) throws {
+        var index = proposedIndex
+        index.formatIdentifier = RecoverySearchIndex.identifier
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -1558,6 +1675,8 @@ nonisolated private struct RecoveryCheckpointRecord: Codable {
 }
 
 nonisolated private struct RecoverySearchIndex: Codable {
+    static let identifier = "com.oontz.snipsnipsnip.recovery-search-index"
+    var formatIdentifier: String?
     static let currentVersion = 1
 
     var version = currentVersion

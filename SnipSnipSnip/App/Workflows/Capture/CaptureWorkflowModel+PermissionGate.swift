@@ -300,9 +300,11 @@ extension CaptureWorkflowModel {
                 request: .scrolling(pending.result.sourceViewportRect),
                 isPrivateCapture: pending.isPrivateCapture,
                 runOptions: runOptions,
-                completionContext: captureContext
+                completionContext: captureContext,
+                onInstalled: { [weak self] in
+                    self?.dependencies.lifecycle.presentError("Partial scrolling capture kept. Review the seams before sharing.")
+                }
             )
-            dependencies.lifecycle.presentError("Partial scrolling capture kept. Review the seams before sharing.")
         } catch {
             present(
                 error,

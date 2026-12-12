@@ -60,13 +60,13 @@ def main():
         env['PRESET_NAME'] = presets[0]['name']
     env['SSS_DOCUMENT'] = str(args.output / 'example.sss')
     if args.surface == 'url': cli('capture', 'fullscreen', '--open-editor')
-    for sample in sorted((SAMPLES / args.surface).glob('*')):
+    def run_sample(sample):
         number = int(sample.name[:2])
         # Picker completion requires a human/native-UI test; do not leave a
         # pending selection behind while subsequent samples run.
         if number in (11, 12):
             results.append(dict(sample=sample.name, status='manual-picker-required'))
-            continue
+            return
         if number == 16:
             cli('capture', 'fullscreen', '--open-editor')
             prepared = cli('export', 'current', '--output', env['SSS_DOCUMENT'], '--format', 'sss', '--overwrite')
@@ -109,7 +109,7 @@ def main():
             results.append(dict(sample=sample.name, passed=ok, dispatchExitCode=dispatched.returncode,
                 validation='observed document/clipboard/file effects' if number not in (1,17,18,19,20,21,22) else 'dispatch and unchanged document; error contract covered by CLI/AppleScript'))
             print(('PASS ' if ok else 'FAIL ') + sample.name, flush=True)
-            continue
+            return
         if args.surface == 'cli':
             result = run(['bash', str(sample)], env=env)
         else:
@@ -140,6 +140,11 @@ def main():
         entry = dict(sample=sample.name, passed=ok, exitCode=result.returncode, result=envelope, files=files)
         results.append(entry)
         print(('PASS ' if ok else 'FAIL ') + sample.name + (' ' + str(error) if error else ''), flush=True)
+    samples = sorted((SAMPLES / args.surface).glob('*'))
+    private_samples = [sample for sample in samples if sample.name.startswith('15-')]
+    for sample in samples:
+        if sample not in private_samples:
+            run_sample(sample)
     if args.matrix:
         def check(name, values, expected=None):
             response = cli(*values)
@@ -171,9 +176,6 @@ def main():
                     html = path.read_text()
                     results.append(dict(matrix='HTML embedded pixels', passed='data:image/png;base64,' in html))
         check('refuse overwrite', ['export', 'current', '--output', str(args.output / 'matrix output & é.png'), '--format', 'png'], 'outputFailed')
-        check('private capture', ['capture', 'fullscreen', '--private', '--copy'])
-        check('private editable guard', ['export', 'current', '--output', str(args.output / 'private.sss'), '--format', 'sss'], 'confirmationRequired')
-        check('private repeat', ['repeat-last', '--private', '--copy'])
         check('float output', ['export', 'current', '--float'])
         for name, values in [
             ('unknown option', ['capture', 'fullscreen', '--typo']),
@@ -191,6 +193,17 @@ def main():
         check('unknown template', ['composition', 'template', '--id', 'missing-template'], 'targetUnavailable')
         check('missing document', ['open', '--file', str(args.output / 'missing.sss')], 'targetUnavailable')
         check('App Store UI Map guard', ['capture', 'frontmost-window', '--ui-map', '--copy'], 'proFeatureRequired')
+    # Run private capture last: subsequent unattended captures cannot discard its editor.
+    for sample in private_samples:
+        run_sample(sample)
+    if args.matrix:
+        if private_samples:
+            check('private copy', ['export', 'current', '--copy'])
+        else:
+            check('private capture', ['capture', 'fullscreen', '--private', '--copy'])
+        check('private editable guard', ['export', 'current', '--output', str(args.output / 'private.sss'), '--format', 'sss'], 'confirmationRequired')
+        check('private repeat preserves current work', ['repeat-last', '--private', '--copy'], 'confirmationRequired')
+        check('private repeat appended', ['repeat-last', '--private', '--destination', 'append', '--copy'])
     report = args.output / ('samples-' + args.surface + '.json')
     report.write_text(json.dumps(results, indent=2))
     print(report)

@@ -212,6 +212,7 @@ final class CompositionHTMLLocalFileBrowserTests: XCTestCase {
                     resultCaption: result.querySelector("figcaption").textContent.trim(),
                     resultRange: comparison.querySelector("\(testCase.rangeSelector)").value,
                     legacyResultRange: comparison.querySelector("[data-result-range]") !== null,
+                    authoredStyleAttributes: document.querySelectorAll("[style]").length,
                     cspViolations: window.__compositionCSPViolations || []
                   });
                 })()
@@ -231,6 +232,7 @@ final class CompositionHTMLLocalFileBrowserTests: XCTestCase {
             )
             XCTAssertEqual(initial["resultRange"] as? String, "100")
             XCTAssertEqual(initial["legacyResultRange"] as? Bool, false)
+            XCTAssertEqual(initial["authoredStyleAttributes"] as? Int, 0)
             XCTAssertEqual(initial["cspViolations"] as? [String], [])
 
             let adjusted = try await evaluateJSON(
@@ -477,7 +479,17 @@ final class CompositionHTMLLocalFileBrowserTests: XCTestCase {
         configuration.userContentController.addUserScript(WKUserScript(
             source: """
             window.__compositionCSPViolations = [];
+            const nativeSelectReports = new WeakSet();
             document.addEventListener("securitypolicyviolation", (event) => {
+              // WebKit can report the native control's own style once during construction.
+              const target = event.target;
+              if (event.violatedDirective === "style-src-attr" && event.blockedURI === "inline"
+                  && !event.sourceFile && target instanceof HTMLSelectElement
+                  && target.matches("select#comparison-mode[data-mode-select], select[data-wipe-axis]")
+                  && !target.hasAttribute("style") && !nativeSelectReports.has(target)) {
+                nativeSelectReports.add(target);
+                return;
+              }
               window.__compositionCSPViolations.push(
                 `${event.violatedDirective}:${event.blockedURI}`
               );

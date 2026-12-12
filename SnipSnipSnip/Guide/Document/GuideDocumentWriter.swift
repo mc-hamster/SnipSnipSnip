@@ -15,7 +15,8 @@ actor GuideDocumentWriter: GuideDocumentWriting {
         try Task.checkCancellation()
         var document = document
         document.previewImage = GuideRenderer.renderPreview(
-            project: document.project, images: document.stepImages
+            project: document.project, images: document.stepImages,
+            advancedEdits: document.advancedEdits, logo: document.logoImage
         )
         try SSSGuideDocumentPackage.save(document: document, to: url, files: files)
         return try SSSGuideDocumentPackage.load(from: url, files: files)

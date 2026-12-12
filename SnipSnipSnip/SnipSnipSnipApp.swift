@@ -307,6 +307,9 @@ private struct HelpCommands: Commands {
             Button("Website", action: openWebsite)
             Button("Privacy Policy", action: openPrivacyPolicy)
             Button("Support", action: openSupport)
+            Button("Rate SnipSnipSnip on the App Store") {
+                NSWorkspace.shared.open(AppLinks.appStoreReview)
+            }
         }
     }
 

@@ -18,6 +18,7 @@ protocol CaptureAutomationCoordinatorPort: AnyObject {
 protocol CaptureDocumentWorkflowPort: AnyObject {
     var activeCaptureEditorController: EditorController? { get }
 
+    func prepareForScreenshotInstallation(_ result: CaptureWorkflowResult, completion: @escaping (Result<Void, Error>) -> Void)
     func suspendAutosaveForInteractiveCapture() -> InteractiveCaptureAutosaveSuspension
     func resumeAutosaveAfterInteractiveCapture(_ suspension: InteractiveCaptureAutosaveSuspension)
     func performAfterHandlingUnsavedChanges(_ action: @escaping () -> Void)

@@ -48,7 +48,9 @@ extension CaptureWorkflowModel {
         shouldAttemptUIMapCapture: Bool = true,
         runOptions: CaptureRunOptions? = nil,
         completionContext: CaptureCompletionContext? = nil,
-        allowsCapturePreview: Bool = true
+        allowsCapturePreview: Bool = true,
+        onInstalled: @escaping () -> Void = {},
+        completion: ((Result<Void, Error>) -> Void)? = nil
     ) throws {
         guard let outputSink else {
             throw CaptureWorkflowCompletionError.missingCoordinator
@@ -73,7 +75,7 @@ extension CaptureWorkflowModel {
             includesCursor: resolvedRunOptions.includesCursor
         ))
         resetPreparedCaptureContext(ifMatching: captureContext)
-        outputSink.handle(.captureCompleted(CaptureWorkflowResult(
+        let result = CaptureWorkflowResult(
             capture: cursorAwareCapture,
             uiMapSourceCapture: capture,
             request: request,
@@ -87,9 +89,13 @@ extension CaptureWorkflowModel {
             intent: captureContext.intent,
             completionRole: captureContext.role,
             allowsCapturePreview: allowsCapturePreview && captureContext.allowsCapturePreview,
-            automationRequest: captureContext.automationRequest
-        )))
-        AppAccessibility.announce("Capture complete. \(Int(capture.pixelSize.width)) by \(Int(capture.pixelSize.height)) pixels.")
+            automationRequest: captureContext.automationRequest,
+            automationInteractionPolicy: captureContext.automationInteractionPolicy
+        )
+        deliverCapture(result, to: outputSink, completion: completion) {
+            AppAccessibility.announce("Capture complete. \(Int(capture.pixelSize.width)) by \(Int(capture.pixelSize.height)) pixels.")
+            onInstalled()
+        }
     }
 
     func completeScreenInspectorSnip(_ sample: ScreenInspectorSample) {
@@ -124,7 +130,7 @@ extension CaptureWorkflowModel {
         let runOptions = captureContext.oneShotOptions?
             .applying(to: baseRunOptions) ?? baseRunOptions
         resetPreparedCaptureContext(ifMatching: captureContext)
-        outputSink.handle(.captureCompleted(CaptureWorkflowResult(
+        let result = CaptureWorkflowResult(
             capture: capture,
             uiMapSourceCapture: capture,
             request: .region(sample.sourceRect),
@@ -137,18 +143,44 @@ extension CaptureWorkflowModel {
             workflowPreset: nil,
             intent: captureContext.intent,
             completionRole: captureContext.role
-        )))
-        if captureContext.persistentSurfaceSessionID != nil {
-            if let continuation = persistentSurfaceContinuationContext(
-                after: captureContext
-            ) {
-                screenInspectorCaptureContext = continuation
-            } else {
-                screenInspectorCaptureContext = nil
-                outputSink.handle(.closeScreenInspector)
+        )
+        deliverCapture(result, to: outputSink) { [self] in
+            if captureContext.persistentSurfaceSessionID != nil {
+                if let continuation = persistentSurfaceContinuationContext(
+                    after: captureContext
+                ) {
+                    screenInspectorCaptureContext = continuation
+                } else {
+                    screenInspectorCaptureContext = nil
+                    outputSink.handle(.closeScreenInspector)
+                }
             }
+            AppAccessibility.announce("Screen Inspector capture complete.")
         }
-        AppAccessibility.announce("Screen Inspector capture complete.")
+    }
+
+    private func deliverCapture(
+        _ result: CaptureWorkflowResult, to sink: any WorkflowOutputSink,
+        completion: ((Result<Void, Error>) -> Void)? = nil, onInstalled: @escaping () -> Void
+    ) {
+        guard let documents else {
+            let error = CaptureWorkflowCompletionError.missingCoordinator
+            if let completion { completion(.failure(error)) }
+            else { dependencies.lifecycle.presentError(error.localizedDescription) }
+            return
+        }
+        documents.prepareForScreenshotInstallation(result) { [self] decision in
+            switch decision {
+            case .success:
+                sink.handle(.captureCompleted(result))
+                onInstalled()
+            case .failure(let error):
+                if completion == nil, !(error is CancellationError) {
+                    dependencies.lifecycle.presentError(error.localizedDescription)
+                }
+            }
+            completion?(decision)
+        }
     }
 
     private func currentCursorOverlay(

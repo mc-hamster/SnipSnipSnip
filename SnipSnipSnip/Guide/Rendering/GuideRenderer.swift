@@ -12,6 +12,30 @@ nonisolated struct GuideRenderedCard {
 }
 
 nonisolated enum GuideRenderer {
+    private static let maskContext = CIContext()
+
+    /// Mask original pixels before a crop, filter, or presentation can move or sample them.
+    private static func maskedSource(_ image: CGImage, session: GuideStepSession) -> CGImage? {
+        guard !session.redactions.isEmpty else { return image }
+        let size = session.sourcePixelSize
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        var source = CIImage(cgImage: image)
+        for mask in session.redactions {
+            guard !mask.rect.isNull, !mask.rect.isInfinite,
+                  mask.rect.minX.isFinite, mask.rect.maxX.isFinite,
+                  mask.rect.minY.isFinite, mask.rect.maxY.isFinite else { return nil }
+            let rect = mapped(mask.rect, sourceSize: size, destination: bounds).integral.intersection(bounds)
+            guard !rect.isEmpty else { continue }
+            let gray: CGFloat = mask.kind == .solid ? 0.08 : 0.25
+            let cover = CIImage(color: CIColor(red: gray, green: gray, blue: gray))
+            source = cover.cropped(to: rect).composited(over: source)
+        }
+        // Defer rasterization so a bounded preview of a tall Guide only requests the pixels it needs.
+        return maskContext.createCGImage(source, from: bounds, format: .RGBA8,
+                                         colorSpace: CGColorSpace(name: CGColorSpace.sRGB), deferred: true)
+    }
+
     static func renderStepCard(
         step: GuideStep, image: CGImage, theme: GuideTheme, cardWidth: Int = 1440,
         advancedEdit: EditableScreenshotDocument? = nil, logo: CGImage? = nil, displayNumber: Int? = nil
@@ -39,12 +63,12 @@ nonisolated enum GuideRenderer {
         displayNumber: Int? = nil,
         maximumPixelDimension: CGFloat? = nil
     ) -> GuideRenderedCard? {
-        guard cardWidth > 144 else { return nil }
+        guard cardWidth > 144, let source = maskedSource(image, session: step.session) else { return nil }
         let renderedImage: CGImage
         let renderedImageSize: CGSize
         if let advancedEdit {
             let snapshot = advancedEdit.session.currentSnapshot
-            guard let content = EditorRenderer.render(baseImage: image, snapshot: snapshot, maxPixelDimension: maximumPixelDimension),
+            guard let content = EditorRenderer.render(baseImage: source, snapshot: snapshot, maxPixelDimension: maximumPixelDimension),
                   let result = ScreenshotPresentationRenderer.renderWithLayout(
                     contentImage: content, presentation: snapshot.presentation,
                     maxPixelDimension: maximumPixelDimension, logicalContentSize: snapshot.cropRect.gscIntegralStandardized.size
@@ -57,7 +81,7 @@ nonisolated enum GuideRenderer {
                 presentation: snapshot.presentation
             )
         } else {
-            renderedImage = image
+            renderedImage = source
             renderedImageSize = CGSize(width: image.width, height: image.height)
         }
         let number = displayNumber ?? step.sequence
@@ -125,12 +149,6 @@ nonisolated enum GuideRenderer {
         context.clip()
         context.draw(renderedImage, in: imageRect)
         context.restoreGState()
-
-        for redaction in step.session.redactions {
-            let rect = mapped(redaction.rect, sourceSize: step.session.sourcePixelSize, destination: imageRect)
-            context.setFillColor(redaction.kind == .solid ? CGColor(gray: 0.08, alpha: 1) : CGColor(gray: 0.25, alpha: 0.92))
-            context.fill(rect)
-        }
 
         if let marker = step.session.marker, !marker.isHidden {
             drawMarker(

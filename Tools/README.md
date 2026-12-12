@@ -185,6 +185,8 @@ python3 Tools/validate-automation-samples.py \
 Use `--surface url` for URL samples; their results are verified through observable
 document, clipboard, and file effects because URL routes return no JSON.
 
+The runner exercises the Private screenshot sample last. Before starting another run on the same fixture, use Discard for that disposable screenshot. The matrix checks that an unattended new capture preserves it and that an explicit append succeeds.
+
 The optional matrix covers all layouts, comparison modes, built-in templates,
 eight export formats, output files, quoting, Unicode, privacy, overwrite,
 missing targets, invalid numeric values, and Pro capability errors. JSON reports

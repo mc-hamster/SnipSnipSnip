@@ -242,7 +242,7 @@ enum EditorRenderer {
         sourceContext?.draw(baseImage, in: sourceProjection.destinationBounds)
         for (index, annotation) in annotations.enumerated() {
             let samplesLowerLayers = annotation.redactionMode == .blur || annotation.redactionMode == .pixelate
-            let source = samplesLowerLayers ? (sourceContext?.makeImage() ?? baseImage) : baseImage
+            let source = samplesLowerLayers && index > 0 ? sourceContext?.makeImage() : baseImage
             let belongsToPass: Bool
             switch previewPass {
             case .all:
@@ -275,7 +275,7 @@ enum EditorRenderer {
         }
     }
 
-    private static func draw(annotation: Annotation, sourceImage: CGImage, projection: DocumentProjection, renderScale: CGFloat) {
+    private static func draw(annotation: Annotation, sourceImage: CGImage?, projection: DocumentProjection, renderScale: CGFloat) {
         let rendered = renderedAnnotation(
             annotation,
             projection: projection,
@@ -371,7 +371,10 @@ enum EditorRenderer {
         )
 
         if case let .redaction(shape) = rendered.kind {
-            let sourceImage = shape.mode == .solid ? croppedBase : (context.makeImage() ?? croppedBase)
+            guard let sourceImage = shape.mode == .solid ? croppedBase : context.makeImage() else {
+                drawFilteredRedaction(nil, rect: rendered.displayRect, rotationDegrees: -annotation.rotationDegrees, in: context) { _ in }
+                return
+            }
             let samplingTransform = TopLeftRectTransform(
                 sourceBounds: CGRect(origin: .zero, size: projection.sourceDocumentRect.size),
                 targetBounds: CGRect(x: 0, y: 0, width: sourceImage.width, height: sourceImage.height)
@@ -1749,18 +1752,19 @@ enum EditorRenderer {
     private static func drawRedaction(
         _ mode: RedactionMode,
         geometry: RenderedAnnotation,
-        sourceImage: CGImage,
+        sourceImage: CGImage?,
         rotationDegrees: CGFloat,
         scale: CGFloat
     ) {
         if mode != .solid {
-            guard let focused = processedRedactionImage(for: mode, in: geometry.samplingLocalRect,
-                sourceImage: sourceImage, effectRadius: geometry.style.effectRadius) else { return }
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(cgPath: redactionClipPath(in: geometry.displayRect, rotationDegrees: rotationDegrees)).addClip()
-            drawRedactionPreviewImage(focused, sourceSize: geometry.samplingLocalRect.size,
-                in: geometry.samplingDisplayRect, mode: mode)
-            NSGraphicsContext.restoreGraphicsState()
+            guard let context = NSGraphicsContext.current?.cgContext else { return }
+            let filtered = sourceImage.flatMap {
+                processedRedactionImage(for: mode, in: geometry.samplingLocalRect, sourceImage: $0, effectRadius: geometry.style.effectRadius)
+            }
+            drawFilteredRedaction(filtered, rect: geometry.displayRect, rotationDegrees: rotationDegrees, in: context) { focused in
+                drawRedactionPreviewImage(focused, sourceSize: geometry.samplingLocalRect.size,
+                                          in: geometry.samplingDisplayRect, mode: mode)
+            }
         }
         NSGraphicsContext.saveGraphicsState()
         rotatePreviewIfNeeded(degrees: rotationDegrees, around: geometry.displayRect.center)
@@ -1783,15 +1787,11 @@ enum EditorRenderer {
         context: CGContext
     ) {
         if mode != .solid {
-            guard let focused = processedRedactionImage(for: mode, in: sourceSamplingRect,
-                sourceImage: sourceImage, effectRadius: geometry.style.effectRadius * sourceSamplingScale) else { return }
-            context.saveGState()
-            context.addPath(redactionClipPath(in: geometry.displayRect, rotationDegrees: rotationDegrees))
-            context.clip()
-            // Rotate only the mask. The filtered pixels retain their original
-            // canvas orientation and position beneath that mask.
-            drawRedactionExportImage(focused, in: geometry.samplingDisplayRect, mode: mode, context: context)
-            context.restoreGState()
+            let filtered = processedRedactionImage(for: mode, in: sourceSamplingRect, sourceImage: sourceImage,
+                                                   effectRadius: geometry.style.effectRadius * sourceSamplingScale)
+            drawFilteredRedaction(filtered, rect: geometry.displayRect, rotationDegrees: rotationDegrees, in: context) { focused in
+                drawRedactionExportImage(focused, in: geometry.samplingDisplayRect, mode: mode, context: context)
+            }
         }
         context.saveGState()
         rotateExportIfNeeded(degrees: rotationDegrees, around: geometry.displayRect.center, context: context)
@@ -1801,6 +1801,24 @@ enum EditorRenderer {
             drawRedactionExportOutline(for: mode, in: geometry.displayRect, style: geometry.style, scale: scale, context: context)
         }
         context.restoreGState()
+    }
+
+    nonisolated static func drawFilteredRedaction(
+        _ filtered: CGImage?, rect: CGRect, rotationDegrees: CGFloat, in context: CGContext,
+        draw: (CGImage) -> Void
+    ) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.addPath(redactionClipPath(in: rect, rotationDegrees: rotationDegrees))
+        context.clip()
+        if let filtered {
+            draw(filtered)
+        } else {
+            context.setBlendMode(.copy)
+            context.setAlpha(1)
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.fill(context.boundingBoxOfClipPath)
+        }
     }
 
     nonisolated private static func redactionClipPath(in rect: CGRect, rotationDegrees: CGFloat) -> CGPath {
