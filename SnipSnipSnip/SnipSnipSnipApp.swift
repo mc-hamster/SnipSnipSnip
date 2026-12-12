@@ -285,6 +285,7 @@ private struct HelpCommands: Commands {
     let capabilities: AppCapabilitySnapshot
     let requestOnboardingPresentation: () -> Void
     let checkForProUpdates: () -> Void
+    let openReviewPage: () -> Void
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -307,8 +308,8 @@ private struct HelpCommands: Commands {
             Button("Website", action: openWebsite)
             Button("Privacy Policy", action: openPrivacyPolicy)
             Button("Support", action: openSupport)
-            Button("Rate SnipSnipSnip on the App Store") {
-                NSWorkspace.shared.open(AppLinks.appStoreReview)
+            if let review = AppLinks.appStoreReview(for: capabilities) {
+                Button(review.title, action: openReviewPage)
             }
         }
     }
@@ -874,7 +875,8 @@ struct SnipSnipSnipApp: App {
                     model.workflowCoordinator.prepareForMainWindowPresentation()
                     model.lifecycle.requestOnboardingPresentation()
                 },
-                checkForProUpdates: model.lifecycle.checkForProUpdates
+                checkForProUpdates: model.lifecycle.checkForProUpdates,
+                openReviewPage: { model.documents.openAppStoreReviewPage() }
             )
             DocumentCommands(
                 capture: model.capture,

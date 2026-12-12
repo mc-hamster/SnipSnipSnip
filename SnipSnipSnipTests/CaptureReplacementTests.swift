@@ -122,12 +122,13 @@ final class CaptureReplacementTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
+    #if APP_STORE_BUILD || DEBUG
     func testUnattendedCaptureDoesNotEarnReviewCredit() async throws {
         let root = try makeTemporaryTestDirectory()
         let defaults = makeDefaults(named: root.lastPathComponent)
         defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
         let model = model(in: root, defaults: defaults)
-        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: [], now: Date()) { false }
+        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: []) { false }
         let request = try XCTUnwrap(AutomationCLIParser.parse(["capture", "fullscreen"]).request)
         guard case let .capture(command) = request.command else { return XCTFail("Expected a capture") }
         let result = await model.capture.captureAutomation(command, request: request)
@@ -135,4 +136,6 @@ final class CaptureReplacementTests: XCTestCase {
         let progress = try JSONDecoder().decode(AppReviewProgress.self, from: XCTUnwrap(defaults.data(forKey: "appReviewProgress")))
         XCTAssertEqual(progress.captureCount, 0, "An unattended CLI capture earned manual review credit")
     }
+    #endif
+
 }

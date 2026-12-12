@@ -36,6 +36,21 @@ module UI
 end
 
 class SelfReleasePolicyTests < Minitest::Test
+  def test_pro_archive_excludes_native_and_manual_app_store_reviews
+    Tempfile.create("pro-review-audit") do |file|
+      file.binmode
+      file.write("ordinary\0feedback")
+      file.flush
+      assert_empty SelfReleaseSupport.app_store_review_violations(file.path, "unrelated")
+      symbol = '_$s8StoreKit03AppA0O13requestReview2inySo16NSViewControllerC_tFZ'
+      refute_empty SelfReleaseSupport.app_store_review_violations(file.path, symbol)
+      refute_empty SelfReleaseSupport.app_store_review_violations(file.path, '_OBJC_CLASS_$_SKStoreReviewController')
+      file.write("https://apps.apple.com/app/id123?action=write-review")
+      file.flush
+      refute_empty SelfReleaseSupport.app_store_review_violations(file.path, "")
+    end
+  end
+
   def test_build_allocation_includes_published_beta_and_reserved_tags
     tags = ["v1.2.0-self.191", "v1.2.0-beta.197", "v1.1.9-self.195", "unrelated-9000"]
     assert_equal 198, SelfReleaseSupport.next_build_number(192, tags)

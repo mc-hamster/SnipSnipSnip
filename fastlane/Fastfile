@@ -423,7 +423,7 @@ def verify_release_archive_safety!(build_target:)
 
   failures = []
   executables.each do |executable|
-    symbols, symbol_error, symbol_status = Open3.capture3("/usr/bin/nm", "-u", executable)
+    symbols, symbol_error, symbol_status = Open3.capture3("/usr/bin/nm", "-arch", "all", "-u", executable)
     unless symbol_status.success?
       failures << "#{executable}: could not inspect symbols (#{symbol_error.strip})"
       next
@@ -452,6 +452,8 @@ def verify_release_archive_safety!(build_target:)
         %r{<key>\s*com\.apple\.security\.app-sandbox\s*</key>\s*<true\s*/>}
       )
       failures << "#{executable}: missing the App Sandbox entitlement" unless entitlement_status.success? && sandboxed
+    else
+      failures.concat(SelfReleaseSupport.app_store_review_violations(executable, symbols))
     end
   end
 

@@ -196,6 +196,14 @@ capture. `AutomationSampleScriptTests` also runs all 49 shell samples through
 transport spies into the production CLI/URL parsers without capturing a desktop.
 
 
+## App Store ratings
+
+Only the `APP_STORE_BUILD` binary stamped `Release` enables ratings. Dev, Internal, External, and Self Release keep the direct **Send Feedback** action. The Pro archive audit checks for StoreKit review imports and the public write-review link.
+
+The app credits existing non-deleted Capture and Screen Inspector sessions once when initializing its local counters. New credit comes from non-private, user-initiated screenshots. Eligibility requires 20 captures, three capture days, and seven elapsed days. A successful interactive screenshot or composition export, or keeping a screenshot with Back to Capture, starts a two-second quiet period. Input, loss of focus, an active workflow, or a changed document cancels the opportunity. The app records an attempt once per marketing version and spaces versions by at least 120 days. Opening the manual review link also starts that cooldown. StoreKit decides whether to display the sheet.
+
+`AppReviewCoordinatorTests` uses an injected presenter and clock. `SettingsSearchTests` covers the release channels and Help. For a shipping build, verify that Settings and Help open the correct App Store listing. In Pro, search Settings for “ratings” and check the Help menu. **Send Feedback** should open the developer contact page. [Apple’s review request guidance](https://developer.apple.com/documentation/storekit/requesting-app-store-reviews)
+
 ## Permission release validation
 
 `FeatureVisibilityTests` covers saved Pro preference visibility, capability-aware Help, Create method descriptions, and extracted Guide App Intent discoverability. Inspect both App Store and Self Release `Metadata.appintents/extract.actionsdata`: Guide stays registered, with `isDiscoverable` false in App Store builds and true in Pro. The App Store build must also omit the Guide shortcut tile.

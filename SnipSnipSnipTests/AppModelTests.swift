@@ -75,6 +75,7 @@ final class AppModelTests: XCTestCase {
         )
     }
 
+    #if APP_STORE_BUILD || DEBUG
     func testAppReviewCreditsExistingCaptureSessionsOnceAcrossAllHistory() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let day: TimeInterval = 86_400
@@ -123,18 +124,19 @@ final class AppModelTests: XCTestCase {
             shouldStartArchiveMaintenance: false
         )
         let history = [makeHistoryEntry(searchableText: "")]
-        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: history, now: Date()) { false }
+        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: history) { false }
         model.documents.installCapturedScreenshot(makeCaptureWorkflowResult(
             sourceName: "Private", intent: .newDocument, role: .standalone, isPrivateCapture: true
         ))
         model.documents.installCapturedScreenshot(makeCaptureWorkflowResult(
             sourceName: "Public", intent: .newDocument, role: .standalone
         ))
-        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: history, now: Date()) { false }
+        model.documents.appReview = AppReviewCoordinator(defaults: defaults, history: history) { false }
         model.documents.appReview?.recordCapture(at: Date())
         let data = try XCTUnwrap(defaults.data(forKey: "appReviewProgress"))
         XCTAssertEqual(try JSONDecoder().decode(AppReviewProgress.self, from: data).captureCount, 3)
     }
+    #endif
 
     func testArchiveMaintenanceCoalescesBurstRequestsIntoOneRun() async {
         let suiteName = "AppModelTests.archiveMaintenanceCoalescing"

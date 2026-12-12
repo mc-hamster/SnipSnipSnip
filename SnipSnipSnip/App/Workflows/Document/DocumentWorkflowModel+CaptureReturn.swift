@@ -11,7 +11,7 @@ extension DocumentWorkflowModel {
             let retained = await performDocumentWork(message: "Keeping screenshot in Recent Snips") {
                 await keepScreenshotAndReturnToCapture(controller)
             }
-            if retained { considerAppReview(expectedEditor: nil) }
+            if retained { considerAppReview(expectedEditor: nil, revision: nil) }
         }
     }
 

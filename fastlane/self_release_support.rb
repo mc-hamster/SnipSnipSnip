@@ -4,6 +4,22 @@ require "pathname"
 require "tmpdir"
 
 module SelfReleaseSupport
+  def self.app_store_review_violations(executable, symbols)
+    failures = []
+    imports_requester = symbols.lines.any? do |line|
+      (line.include?("StoreKit") && line.include?("requestReview")) || line.include?("SKStoreReviewController")
+    end
+    failures << "#{executable} imports an App Store review requester" if imports_requester
+
+    _, error, status = Open3.capture3({ "LC_ALL" => "C" }, "/usr/bin/grep", "-aFq", "--", "action=write-review", executable)
+    if status.success?
+      failures << "#{executable} contains an App Store write-review link"
+    elsif status.exitstatus != 1
+      failures << "Could not inspect #{executable} for App Store review links (#{error.strip})"
+    end
+    failures
+  end
+
   def self.with_source_snapshot(repository_root:, commit:)
     return yield(repository_root) unless commit
 

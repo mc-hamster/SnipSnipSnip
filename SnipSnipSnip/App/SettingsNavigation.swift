@@ -80,7 +80,13 @@ struct SettingsSearchResult: Identifiable, Hashable {
             .init(id: "shortcuts.global.\($0.rawValue)", title: $0.label + " Shortcut", tab: .shortcuts,
                   section: String(localized: "Global Shortcuts"), libraryPage: nil, requiredCapability: nil, aliases: "keyboard hotkey global command")
         }
-        return (catalog + globalControls).filter {
+        var results = catalog + globalControls
+        if let review = AppLinks.appStoreReview(for: capabilities) {
+            results.append(.init(id: "general.rate", title: review.title, tab: .general,
+                                 section: String(localized: "Support SnipSnipSnip"), libraryPage: nil,
+                                 requiredCapability: .appStoreReviews, aliases: "rating ratings review reviews stars"))
+        }
+        return results.filter {
             ($0.tab != .guide || capabilities.isEnabled(.guideCapture)) &&
                 ($0.requiredCapability.map { capabilities.isEnabled($0) } ?? true) && $0.matches(query)
         }.sorted { $0.rank(for: query) < $1.rank(for: query) }
@@ -91,7 +97,6 @@ struct SettingsSearchResult: Identifiable, Hashable {
         .init(id: "general.confirmQuit", title: String(localized: "Confirm Before Quitting"), tab: .general, section: String(localized: "Startup"), libraryPage: nil, requiredCapability: nil, aliases: "quit background"),
         .init(id: "general.onboarding", title: String(localized: "Show Onboarding Again"), tab: .general, section: String(localized: "Help & Onboarding"), libraryPage: nil, requiredCapability: nil, aliases: "setup welcome help"),
         .init(id: "general.support", title: String(localized: "Open Support Page"), tab: .general, section: String(localized: "Help & Onboarding"), libraryPage: nil, requiredCapability: nil, aliases: "support help feature requests"),
-        .init(id: "general.rate", title: String(localized: "Rate SnipSnipSnip on the App Store"), tab: .general, section: String(localized: "Support SnipSnipSnip"), libraryPage: nil, requiredCapability: nil, aliases: "rating ratings review reviews stars free"),
         .init(id: "general.feedback", title: String(localized: "Send Feedback"), tab: .general, section: String(localized: "Support SnipSnipSnip"), libraryPage: nil, requiredCapability: nil, aliases: "contact developer suggestions"),
         .init(id: "general.quickControlsStartup", title: String(localized: "Show Quick Controls when \(AppBranding.displayName) starts"), tab: .general, section: String(localized: "Quick Controls"), libraryPage: nil, requiredCapability: nil, aliases: "dock startup launch"),
         .init(id: "general.customizeQuickControls", title: String(localized: "Customize Quick Controls…"), tab: .general, section: String(localized: "Quick Controls"), libraryPage: nil, requiredCapability: nil, aliases: "dock palette shortcuts"),

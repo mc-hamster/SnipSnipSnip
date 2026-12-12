@@ -98,6 +98,9 @@ struct HelpGuideView: View {
         let connectedDeviceCaptureEnabled = capabilities.isEnabled(.connectedDeviceCapture)
         let uiMapEnabled = capabilities.isEnabled(.uiMap)
         let proUpdateCheckEnabled = capabilities.isEnabled(.proUpdateCheck)
+        let reviewHelp = AppLinks.appStoreReview(for: capabilities).map {
+            ["After you have used the app for a while, macOS may offer a rating after a completed export or Back to Capture. Choose Help > \($0.title) to review the app at any time."]
+        } ?? []
         let guideEnabled = capabilities.isEnabled(.guideCapture)
         let shortcutRecordingEnabled = capabilities.isEnabled(.videoShortcutCapture)
         var accessibilityUses: [String] = []
@@ -158,8 +161,8 @@ body: "Ordinary screenshots open in the editor immediately so you can annotate, 
                     important: [
                         "Screen Recording permission is required before macOS lets SnipSnipSnip capture pixels or show live window thumbnails.",
                         "Support requests and feature requests start from Help > Support.",
-                        "SnipSnipSnip is 100% free and open source. Choose Help > Rate SnipSnipSnip on the App Store to leave a rating or review. Settings > General > Support SnipSnipSnip also offers Send Feedback to contact the developer directly."
-                    ] + (guideEnabled || automaticScrollingEnabled || uiMapEnabled
+                        "Choose Send Feedback in Settings > General > Support SnipSnipSnip to contact the developer directly."
+                    ] + reviewHelp + (guideEnabled || automaticScrollingEnabled || uiMapEnabled
                         ? ["Accessibility permission is required for the enabled workflows that observe other apps, including Guide\(automaticScrollingEnabled ? ", Auto Scroll" : "")\(uiMapEnabled ? ", and Window UI Map" : ""). Ordinary Region and Screen screenshots do not require Accessibility."]
                         : []),
                     relatedIDs: ["capture-screenshot", "edit-screenshot", "copy-save-export"]

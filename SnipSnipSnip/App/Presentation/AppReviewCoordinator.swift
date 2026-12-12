@@ -1,5 +1,23 @@
 import AppKit
+#if APP_STORE_BUILD
 import StoreKit
+#endif
+
+@MainActor
+protocol AppReviewRequesting: AnyObject {
+    func recordCapture(at date: Date)
+    @discardableResult func considerRequest(whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>?
+    func didOpenReviewPage()
+}
+
+extension DocumentWorkflowModel {
+    func openAppStoreReviewPage(using open: (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+        guard let review = AppLinks.appStoreReview(for: capabilities), open(review.url) else { return }
+        appReview?.didOpenReviewPage()
+    }
+}
+
+#if APP_STORE_BUILD || DEBUG
 
 /// Keep only the milestones needed for review eligibility, never the snips or session IDs.
 struct AppReviewProgress: Codable {
@@ -43,25 +61,56 @@ struct AppReviewProgress: Codable {
 }
 
 @MainActor
-final class AppReviewCoordinator {
+final class AppReviewCoordinator: AppReviewRequesting {
     private static let key = "appReviewProgress"
     private let defaults: UserDefaults
     private let version: String
+    private let clock: any ClockProviding
+    private let currentWindow: @MainActor () -> NSWindow?
+    private let pause: @MainActor () async throws -> Void
+    private let requestReview: @MainActor (NSViewController) -> Void
     private let isIdle: @MainActor () -> Bool
     private var progress: AppReviewProgress
     private var pendingRequest: Task<Void, Never>?
 
-    init(defaults: UserDefaults, history: [DocumentHistoryEntry], now: Date, isIdle: @escaping @MainActor () -> Bool) {
+    init(
+        defaults: UserDefaults, history: @autoclosure () -> [DocumentHistoryEntry],
+        clock: any ClockProviding = SystemClock(),
+        version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        currentWindow: @escaping @MainActor () -> NSWindow? = AppReviewCoordinator.activeMainWindow,
+        pause: @escaping @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
+        requestReview: @escaping @MainActor (NSViewController) -> Void = AppReviewCoordinator.requestSystemReview,
+        isIdle: @escaping @MainActor () -> Bool
+    ) {
         self.isIdle = isIdle
         self.defaults = defaults
-        version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        self.clock = clock
+        self.version = version
+        self.currentWindow = currentWindow
+        self.pause = pause
+        self.requestReview = requestReview
         if let data = defaults.data(forKey: Self.key),
            let saved = try? JSONDecoder().decode(AppReviewProgress.self, from: data) {
             progress = saved
         } else {
-            progress = AppReviewProgress(history: history, now: now)
+            progress = AppReviewProgress(history: history(), now: clock.now())
             save()
         }
+    }
+
+    private static func activeMainWindow() -> NSWindow? {
+        guard NSApp.isActive, let window = NSApp.keyWindow, window.isVisible, !window.isMiniaturized,
+              window.identifier?.rawValue == AppSceneID.mainWindow, window.attachedSheet == nil,
+              NSApp.modalWindow == nil, window.contentViewController != nil,
+              !NSApp.windows.contains(where: { $0.isVisible && $0.identifier?.rawValue == AppSceneID.onboardingWindow })
+        else { return nil }
+        return window
+    }
+
+    private static func requestSystemReview(in presenter: NSViewController) {
+        #if APP_STORE_BUILD
+        AppStore.requestReview(in: presenter)
+        #endif
     }
 
     func recordCapture(at date: Date) {
@@ -76,29 +125,49 @@ final class AppReviewCoordinator {
         }
     }
 
-    func considerRequest(whenIdle: @escaping @MainActor () -> Bool) {
-        #if APP_STORE_BUILD
-        guard progress.isEligible(at: Date(), version: version),
-              let window = NSApp.keyWindow, window.identifier?.rawValue == AppSceneID.mainWindow else { return }
+    func didOpenReviewPage() {
         pendingRequest?.cancel()
-        pendingRequest = Task { [weak self, weak window] in
-            // Drop this opportunity if the person starts another action during the pause.
-            let monitor = NSEvent.addLocalMonitorForEvents(
-                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]
-            ) { [weak self] event in
-                self?.pendingRequest?.cancel()
-                return event
-            }
-            defer { if let monitor { NSEvent.removeMonitor(monitor) } }
-            do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            guard let self, let window, NSApp.isActive, window.isKeyWindow,
-                  window.attachedSheet == nil, NSApp.modalWindow == nil,
-                  let presenter = window.contentViewController, self.isIdle(), whenIdle(),
-                  self.progress.isEligible(at: Date(), version: self.version) else { return }
-            self.progress.recordRequest(at: Date(), version: self.version)
-            self.save()
-            AppStore.requestReview(in: presenter)
+        recordOpportunity(at: clock.now())
+    }
+
+    private func recordOpportunity(at date: Date) {
+        guard !version.isEmpty else { return }
+        progress.recordRequest(at: date, version: version)
+        save()
+    }
+
+    @discardableResult
+    func considerRequest(whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>? {
+        pendingRequest?.cancel()
+        guard progress.isEligible(at: clock.now(), version: version), isIdle(), let window = currentWindow() else { return nil }
+        // Arm the observers before yielding. Each observer cancels only its own opportunity.
+        let delay = Task { [pause] in try await pause() }
+        let monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel, .magnify, .swipe]
+        ) { event in
+            delay.cancel()
+            return event
         }
-        #endif
+        let center = NotificationCenter.default
+        let lostKey = center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { _ in delay.cancel() }
+        let resigned = center.addObserver(forName: NSApplication.didResignActiveNotification, object: NSApp, queue: .main) { _ in delay.cancel() }
+        pendingRequest = Task { [weak self, weak window] in
+            defer {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                center.removeObserver(lostKey)
+                center.removeObserver(resigned)
+            }
+            do {
+                try await withTaskCancellationHandler { try await delay.value } onCancel: { delay.cancel() }
+            } catch { return }
+            guard !Task.isCancelled, !delay.isCancelled, let self, let window, currentWindow() === window,
+                  let presenter = window.contentViewController, isIdle(), whenIdle() else { return }
+            let date = clock.now()
+            guard progress.isEligible(at: date, version: version) else { return }
+            recordOpportunity(at: date)
+            requestReview(presenter)
+        }
+        return pendingRequest
     }
 }
+#endif

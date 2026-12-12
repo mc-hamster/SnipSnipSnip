@@ -246,14 +246,14 @@ struct CaptureAutomationSettingsView: View {
                 }
 
                 Section("Support SnipSnipSnip") {
-                    Text("SnipSnipSnip is 100% free and open source.")
-                        .font(.headline)
-                    Text("Your feedback keeps this project going and helps me decide what to build next. Your rating helps other Mac users discover SnipSnipSnip.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("Rate SnipSnipSnip on the App Store") {
-                        openURL(AppLinks.appStoreReview)
+                    if let review = AppLinks.appStoreReview(for: capabilities) {
+                        Text("SnipSnipSnip is 100% free and open source.")
+                            .font(.headline)
+                        Text("Your feedback keeps this project going and helps me decide what to build next.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(review.title) { documents.openAppStoreReviewPage() }
+                            .settingsSearchTarget("general.rate")
                     }
-                    .settingsSearchTarget("general.rate")
                     Button("Send Feedback") {
                         openURL(AppLinks.feedback)
                     }

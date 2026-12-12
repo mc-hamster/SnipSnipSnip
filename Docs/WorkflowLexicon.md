@@ -534,7 +534,7 @@ mean Private.
 
 ## Ratings and feedback
 
-**Support SnipSnipSnip** is the section in Settings > General that explains how feedback helps sustain the free, open-source app. **Rate SnipSnipSnip on the App Store** opens the public review page from Settings or Help. **Send Feedback** opens the developer contact page for direct feedback.
+**Support SnipSnipSnip** is the feedback section in Settings > General. The public Mac App Store edition offers **Rate SnipSnipSnip on the App Store** in Settings and Help. It opens the App Store review page. Automatic requests use the native macOS rating sheet after a completed workflow. **Send Feedback** opens the developer contact page in every edition.
 
 ## Development app identity
 

@@ -12,6 +12,7 @@ extension DocumentWorkflowModel {
             return
         }
         guard let controller = editorController else { return }
+        let exportedRevision = controller.persistenceRevision
         controller.saveAnnotatedImage(
             appearance: appearance,
             format: format,
@@ -19,16 +20,15 @@ extension DocumentWorkflowModel {
             exportOptions: screenshotImageExportOptions
         ) { [weak self, weak controller] in
             guard let controller else { return }
-            self?.considerAppReview(expectedEditor: controller)
+            self?.considerAppReview(expectedEditor: controller, revision: exportedRevision)
         }
     }
 
-    func considerAppReview(expectedEditor controller: EditorController?) {
-        guard editorController === controller, controller?.isPrivateDocument != true,
+    func considerAppReview(expectedEditor controller: EditorController?, revision: Int?) {
+        guard let appReview, editorController === controller, controller?.persistenceRevision == revision, controller?.isPrivateDocument != true,
               !hasCapturePreview else { return }
         let generation = controller?.documentGenerationID
-        let revision = controller?.persistenceRevision
-        appReview?.considerRequest { [weak self] in
+        appReview.considerRequest { [weak self] in
             guard let self else { return false }
             return self.editorController?.documentGenerationID == generation
                 && self.editorController?.persistenceRevision == revision

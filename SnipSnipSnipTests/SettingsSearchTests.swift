@@ -29,10 +29,29 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(SettingsSearchResult.search("never-a-setting", capabilities: capabilities).isEmpty)
     }
 
-    func testReviewAndDirectFeedbackHaveDistinctSearchTargets() {
-        XCTAssertEqual(SettingsSearchResult.search("ratings", capabilities: capabilities).first?.id, "general.rate")
-        XCTAssertEqual(SettingsSearchResult.search("send feedback", capabilities: capabilities).first?.id, "general.feedback")
-        XCTAssertEqual(AppLinks.appStoreReview.absoluteString, "https://apps.apple.com/app/id6761775175?action=write-review")
+    func testOnlyAppStoreReleaseOffersRatingsInSettingsAndHelp() throws {
+        let provider = BuildTargetCapabilityProvider()
+        for target in [BuildTarget.release, .selfRelease, .internalTesting, .externalTesting, .dev] {
+            let capabilities = provider.snapshot(for: target)
+            #if APP_STORE_BUILD || DEBUG
+            let offersReviews = target == .release
+            #else
+            let offersReviews = false
+            #endif
+            XCTAssertEqual(capabilities.isEnabled(.appStoreReviews), offersReviews)
+            let link = AppLinks.appStoreReview(for: capabilities)
+            XCTAssertEqual(link != nil, offersReviews)
+            if let link {
+                XCTAssertEqual(link.url.absoluteString, "https://apps.apple.com/app/id6761775175?action=write-review")
+            }
+            XCTAssertEqual(SettingsSearchResult.search("ratings", capabilities: capabilities).contains { $0.id == "general.rate" }, offersReviews)
+            XCTAssertEqual(SettingsSearchResult.search("send feedback", capabilities: capabilities).first?.id, "general.feedback")
+            let articles = HelpGuideView.categories(for: capabilities, fullscreenDisplayMode: .currentDisplay).flatMap(\.articles)
+            let help = try XCTUnwrap(articles.first { $0.id == "get-started" }).important.joined(separator: " ")
+            XCTAssertEqual(help.contains("Rate SnipSnipSnip on the App Store"), offersReviews)
+            XCTAssertTrue(help.contains("Send Feedback"))
+        }
+        XCTAssertNil(AppLinks.appStoreReview(for: .init(buildTarget: .selfRelease, enabledCapabilities: [.appStoreReviews])))
     }
 
     func testWindowSearchMatchesAppAndTitleWithoutChangingWindowOrder() {
