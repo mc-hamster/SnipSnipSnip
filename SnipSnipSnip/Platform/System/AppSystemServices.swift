@@ -8,6 +8,7 @@ protocol FileSystemServicing: Sendable {
     nonisolated func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws
     nonisolated func removeItem(at url: URL) throws
     nonisolated func copyItem(at sourceURL: URL, to destinationURL: URL) throws
+    nonisolated func reuseImmutableFile(at sourceURL: URL, to destinationURL: URL) throws
     nonisolated func moveItem(at sourceURL: URL, to destinationURL: URL) throws
     nonisolated func replaceItemAt(_ originalURL: URL, withItemAt newItemURL: URL) throws
     /// Returns the logical byte length without materializing the file.
@@ -22,6 +23,12 @@ protocol FileSystemServicing: Sendable {
     /// actual read if the file changes between preflight and consumption.
     nonisolated func readData(from url: URL, maximumBytes: Int) throws -> Data
     nonisolated func writeData(_ data: Data, to url: URL, options: Data.WritingOptions) throws
+}
+
+extension FileSystemServicing {
+    nonisolated func reuseImmutableFile(at sourceURL: URL, to destinationURL: URL) throws {
+        try copyItem(at: sourceURL, to: destinationURL)
+    }
 }
 
 protocol WorkspaceServicing: Sendable {
@@ -224,6 +231,14 @@ struct SystemFileService: FileSystemServicing, @unchecked Sendable {
 
     nonisolated func copyItem(at sourceURL: URL, to destinationURL: URL) throws {
         try fileManager.copyItem(at: sourceURL, to: destinationURL)
+    }
+
+    nonisolated func reuseImmutableFile(at sourceURL: URL, to destinationURL: URL) throws {
+        do {
+            try fileManager.linkItem(at: sourceURL, to: destinationURL)
+        } catch {
+            try fileManager.copyItem(at: sourceURL, to: destinationURL)
+        }
     }
 
     nonisolated func moveItem(at sourceURL: URL, to destinationURL: URL) throws {

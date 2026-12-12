@@ -98,6 +98,9 @@ struct HelpGuideView: View {
         let connectedDeviceCaptureEnabled = capabilities.isEnabled(.connectedDeviceCapture)
         let uiMapEnabled = capabilities.isEnabled(.uiMap)
         let proUpdateCheckEnabled = capabilities.isEnabled(.proUpdateCheck)
+        let reviewHelp = AppLinks.appStoreReview(for: capabilities).map {
+            ["After you have used the app for a while, macOS may offer a rating after a completed export or Back to Capture. Choose Help > \($0.title) to review the app at any time."]
+        } ?? []
         let guideEnabled = capabilities.isEnabled(.guideCapture)
         let shortcutRecordingEnabled = capabilities.isEnabled(.videoShortcutCapture)
         var accessibilityUses: [String] = []
@@ -152,13 +155,14 @@ struct HelpGuideView: View {
                         ),
                         HelpArticleSection(
                             title: "Know what stays editable",
-body: "Ordinary screenshots open in the editor immediately so you can annotate, redact, copy, or export without an extra step. Capture Preview is off by default; turn on Show Capture Preview in Settings > Editor & Output > After Capture to use a small lower-left preview instead. In the preview, Copy puts the screenshot on the clipboard; Edit opens the full editor; Export chooses a PNG destination; drag the thumbnail into another app. Close hides only the preview. Show Capture Preview in the menu bar icon menu or View menu brings it back until you edit or replace the screenshot. Non-private work remains available through the editor and Recent Snips. Private Capture, explicit presets, multi-image workflows, and connected-device captures retain their intended destination. Videos open in the video editor. Capture and editor changes leave the clipboard unchanged until you choose Copy. For capture-and-paste workflows, use a Capture Preset with Copy to Clipboard as its outcome. Previously saved Capture Preview choices are respected. Import an existing image with File > Import Image."
+body: "Ordinary screenshots open in the editor immediately so you can annotate, redact, copy, or export without an extra step. Capture Preview is off by default; turn on Show Capture Preview in Settings > Editor & Output > After Capture to use a small lower-left preview instead. In the preview, Copy puts the screenshot on the clipboard; Edit opens the full editor; Export chooses a PNG destination; drag the thumbnail into another app. Close hides only the preview. Show Capture Preview in the menu bar icon menu or View menu brings it back until you edit or replace the screenshot. Non-private work remains available through the editor and Recent Snips. Private Capture, explicit presets, multi-image workflows, and connected-device captures retain their intended destination. Videos open in the video editor. A new screenshot keeps your current non-private screenshot in Recent Snips first. If an unsaved Video, Guide, or Private screenshot is open, choose Save, Discard, or Cancel before the new screenshot opens. Capture and editor changes leave the clipboard unchanged until you choose Copy. For capture-and-paste workflows, use a Capture Preset with Copy to Clipboard as its outcome. Previously saved Capture Preview choices are respected. Import an existing image with File > Import Image."
                         )
                     ],
                     important: [
                         "Screen Recording permission is required before macOS lets SnipSnipSnip capture pixels or show live window thumbnails.",
-                        "Support requests and feature requests start from Help > Support."
-                    ] + (guideEnabled || automaticScrollingEnabled || uiMapEnabled
+                        "Support requests and feature requests start from Help > Support.",
+                        "Choose Send Feedback in Settings > General > Support SnipSnipSnip to contact the developer directly."
+                    ] + reviewHelp + (guideEnabled || automaticScrollingEnabled || uiMapEnabled
                         ? ["Accessibility permission is required for the enabled workflows that observe other apps, including Guide\(automaticScrollingEnabled ? ", Auto Scroll" : "")\(uiMapEnabled ? ", and Window UI Map" : ""). Ordinary Region and Screen screenshots do not require Accessibility."]
                         : []),
                     relatedIDs: ["capture-screenshot", "edit-screenshot", "copy-save-export"]
@@ -518,6 +522,7 @@ body: "Ordinary screenshots open in the editor immediately so you can annotate, 
                             bullets: [
                                 "Click Export to choose one or more formats. The sheet groups formats by purpose: Documents (PDF and Word Document), Animated sharing (GIF and APNG), Video (Full Motion, Action Highlights, and Step Slideshow MP4), and Files and packages (step images and ZIP). PDF and GIF are selected by default. PDF and Word exports use print-quality stills to keep captured interface text sharp. The format choices live in this export sheet. They stay temporary until you accept an export folder and export starts; cancelling either chooser preserves the Guide settings and Undo history.",
                                 "Choose whether to show the separate export-progress window. It reports the active format plus real step, segment, encoder, ZIP-entry, or byte progress. Work without a measurable fraction uses an activity indicator and a concrete stage such as Finalizing video. You can cancel a long or multi-format export while keeping completed top-level files. Each file is written to a temporary sibling and replaces the destination only after it finishes, so cancellation, an encoder failure, or app interruption does not overwrite an earlier good export. ZIP uses ZIP64 for large media and succeeds only when every selected nested format succeeds. Stale partial export files are cleaned up automatically.",
+                                "Step Images creates a new folder for each export. When the requested name is taken, the folder name gets a number, such as Tutorial 2.",
                                 "Full Motion preserves capture chronology. Other step-based exports use the current Guide order. Video click highlights appear only as a brief pulse at each click and obey the current Guide's Show click target highlights setting.",
                                 "Full Motion and Action Highlights require source video and include captured microphone or system audio. Slideshow MP4 remains available when source video is off.",
                                 "After export, the completion message offers Reveal in Finder without switching apps automatically. Share through the native share sheet, copy the exported files, or reveal them in Finder for Mail, Messages, Slack, Notion, and other standard destinations. These actions use only an export of the current Guide and its current edits. If you edit the Guide, including while an export is running, export again before sharing. Opening another Guide clears the previous export actions.",
@@ -528,7 +533,7 @@ body: "Ordinary screenshots open in the editor immediately so you can annotate, 
                             title: "Privacy and recovery",
                             bullets: [
                                 "Guide does not upload screen images, source media, metadata, OCR, or captions.",
-                                "Secure text values are never retained and detected secure fields receive an editable solid mask by default.",
+                                "Secure text values are never retained and detected secure fields receive an editable solid mask by default. The mask follows the captured pixels through cropping and presentation styling.",
                                 "Private Guide skips Snip History, Clipboard History, OCR indexing, AI caption refinement, and content diagnostics.",
                                 "Completed steps and finalized media segments are autosaved incrementally so an interrupted capture can be recovered without rewriting every earlier image after each action.",
                                 "When you quit during a recoverable active Guide, choose Stop & Quit, Keep Capturing in Background, or Cancel. Restart offers Stop & Restart or Cancel. The app does not show a second ordinary quit confirmation after this Guide decision. If the final checkpoint fails, the Guide opens and the app stays running instead of risking the session.",
@@ -1165,7 +1170,7 @@ body: "Ordinary screenshots open in the editor immediately so you can annotate, 
                         ),
                         HelpArticleSection(
                             title: "Restore Snip History folder access",
-                            body: "If a saved custom folder cannot be accessed, the app explains the problem and keeps new snips in the default location. Existing history is not moved or deleted. Open Settings > Snip Library > Snips and choose Choose Location to authorize the original folder again, or Use Default Location to keep default storage. Choosing a different folder changes which history is shown; it does not merge or move the contents of either folder."
+                            body: "If a saved custom folder cannot be accessed, the app explains the problem and keeps new snips in the default location. Existing history is not moved or deleted. Open Settings > Snip Library > Snips and choose Choose Location to authorize the original folder again, or Use Default Location to keep default storage. Choosing a different folder changes which history is shown; it does not merge or move the contents of either folder. The size limit and Permanently Delete Snip History and Empty Recycle Bin apply only to Snip History files. Other documents and recoverable Videos and Guides stay in place."
                         ),
                         HelpArticleSection(
                             title: "Use Change History",

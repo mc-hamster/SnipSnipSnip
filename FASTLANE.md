@@ -190,6 +190,8 @@ Use this to build a release archive with website-only feature flags enabled:
 
 This lane builds the `Release` configuration with `SNIP_BUILD_TARGET=Self Release` using a Developer ID export profile for website distribution. It does not upload to App Store Connect, it explicitly clears `APP_STORE_BUILD`, and it stamps the app display name as `SnipSnipSnip Pro` for the website-distribution binary.
 
+The Pro archive audit rejects StoreKit review request imports and the App Store write-review link. The public Mac App Store Release build owns the automatic rating request and the manual App Store review action.
+
 By default, `self_release` also notarizes and staples the generated `.pkg` so downloaded installs should open without requiring users to manually clear quarantine attributes.
 
 Self Release signing prerequisites on the build Mac:

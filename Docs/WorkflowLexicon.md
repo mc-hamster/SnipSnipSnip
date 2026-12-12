@@ -175,6 +175,8 @@ After a repeatable Before capture, the Comparison stage uses **Repeat Last Captu
 
 Guide Share, Copy Files, and Reveal in Finder refer to files exported from the current Guide and its current edits. After an edit or a document switch, require another export and explain that the Guide changed. Do not silently reuse an older export.
 
+**Step Images** creates a numbered folder when its proposed export folder already exists.
+
 ## Pro updates
 
 **Check for Pro Updates** compares the installed marketing version and build number with the **latest stable GitHub release**. Show the installed version as `VERSION (BUILD)` so people can distinguish builds with the same version. **Download Update** opens the release page for a manual package download; users quit Pro before installing. Prereleases remain available manually on GitHub Releases and are not offered by this checker.
@@ -234,7 +236,7 @@ Optional Microphone and Camera use **Not Requested**, **Not Allowed**, **Restric
 
 ## Lifecycle Verbs
 
-Lifecycle verbs have consistent consequences across workflows.
+Lifecycle verbs have consistent consequences across workflows. A new screenshot keeps the current non-private screenshot in Recent Snips. Replacing an unsaved Video, Guide, or Private screenshot offers Save, Discard, or Cancel.
 
 | Canonical verb | Meaning |
 | --- | --- |
@@ -528,7 +530,11 @@ mean Private.
 
 ### Snip History folder access
 
-**Snip History Folder Needs Access** identifies an unavailable saved custom folder. **Choose Location…** reauthorizes a folder; **Use Default Location** clears that saved custom choice. The warning names the active default storage and states that existing history was not moved or deleted. Folder selection changes the visible history source, not the contents of either folder.
+**Snip History Folder Needs Access** identifies an unavailable saved custom folder. **Choose Location…** reauthorizes a folder; **Use Default Location** clears that saved custom choice. The warning names the active default storage and states that existing history was not moved or deleted. Folder selection changes the visible history source, not the contents of either folder. The Snip History size limit and permanent deletion apply only to Snip History files.
+
+## Ratings and feedback
+
+**Support SnipSnipSnip** is the feedback section in Settings > General. The public Mac App Store edition offers **Rate SnipSnipSnip on the App Store** in Settings and Help. It opens the App Store review page. Automatic requests use the native macOS rating sheet after a completed workflow. **Send Feedback** opens the developer contact page in every edition.
 
 ## Development app identity
 

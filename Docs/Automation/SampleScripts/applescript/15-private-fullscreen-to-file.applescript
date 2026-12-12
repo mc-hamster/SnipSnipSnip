@@ -1,3 +1,4 @@
+-- The Private screenshot stays open. Save or discard it before the next unattended new capture.
 set outputPath to ((path to downloads folder as text) & "private-capture.png")
 set outputPOSIXPath to POSIX path of outputPath
 

@@ -27,6 +27,7 @@ final class DocumentWorkflowModel: ObservableObject, DocumentAutomationPort {
     )
     weak var automationCoordinator: (any DocumentAutomationCoordinatorPort)?
     let preferenceStore: EditorPreferenceStore
+    var appReview: (any AppReviewRequesting)?
     let capturePreviewCoordinator = CapturePreviewCoordinator()
     let printCoordinator = DocumentPrintCoordinator()
     @Published var hasCapturePreview = false

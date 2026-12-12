@@ -104,7 +104,9 @@ extension DocumentWorkflowModel {
                   self.editorController === expectedEditor,
                   self.videoEditorController === expectedVideo,
                   self.guideEditorController === expectedGuide,
-                  await self.saveCurrentDocument(), !self.hasUnsavedChanges else {
+                  await self.saveCurrentDocument(), !self.hasUnsavedChanges,
+                  self.editorController === expectedEditor, self.videoEditorController === expectedVideo,
+                  self.guideEditorController === expectedGuide else {
                 cancellation?()
                 return
             }
@@ -333,6 +335,10 @@ extension DocumentWorkflowModel {
     }
 
     func performAfterHandlingUnsavedChanges(_ action: @escaping () -> Void) {
+        guard pendingEditorAction == nil, !isShowingUnsavedChangesPrompt else {
+            requestMainWindowPresentation()
+            return
+        }
         guard (editorController != nil || videoEditorController != nil || guideEditorController != nil), hasUnsavedChanges else {
             action()
             return

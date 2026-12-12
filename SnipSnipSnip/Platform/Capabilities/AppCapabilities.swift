@@ -27,6 +27,7 @@ nonisolated enum AppCapability: String, CaseIterable, Hashable, Sendable {
     case recovery
     case export
     case proUpdateCheck
+    case appStoreReviews
 }
 
 nonisolated struct AppCapabilitySnapshot: Equatable, Sendable {
@@ -56,6 +57,11 @@ nonisolated struct BuildTargetCapabilityProvider: AppCapabilityProvider {
 
     func snapshot(for target: BuildTarget = .current) -> AppCapabilitySnapshot {
         var enabled = Self.alwaysEnabledCapabilities
+
+        // Debug can exercise the edition matrix in tests. The Pro release cannot enable reviews.
+#if APP_STORE_BUILD || DEBUG
+        if target == .release { enabled.insert(.appStoreReviews) }
+#endif
 
         if isBuildGatedFeatureEnabled(.scrollingCapture, for: target) {
             enabled.insert(.automaticScrollingCapture)

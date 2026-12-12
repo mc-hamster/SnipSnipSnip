@@ -874,3 +874,12 @@ final class ScrollingTestDriver: ScrollDriver {
     }
     func isAtEnd(previousPosition: Double?) -> Bool { reportedPosition != nil }
 }
+
+extension XCTestCase {
+    func makeTemporaryTestDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: directory) }
+        return directory
+    }
+}

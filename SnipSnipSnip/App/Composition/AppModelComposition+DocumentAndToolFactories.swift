@@ -10,7 +10,7 @@ extension AppModelComposition {
         video: VideoWorkflowModel,
         archive: ArchiveWorkflowModel
     ) -> DocumentWorkflowModel {
-        DocumentWorkflowModel(
+        let documents = DocumentWorkflowModel(
             dependencies: DocumentWorkflowDependencies(
                 capabilities: context.environment.capabilities,
                 systemServices: context.environment.systemServices,
@@ -38,6 +38,25 @@ extension AppModelComposition {
             recentSnipEntries: context.recoveryStore.pendingRecoveryEntries(limit: DocumentWorkflowConstants.recentSnipLimit),
             recycleBinEntries: context.recoveryStore.recycledHistoryEntries(limit: DocumentWorkflowConstants.recycleBinLimit)
         )
+        #if APP_STORE_BUILD
+        if context.environment.capabilities.buildTarget == .release, context.environment.capabilities.isEnabled(.appStoreReviews) {
+            documents.appReview = AppReviewCoordinator(
+                defaults: context.environment.defaults,
+                history: context.recoveryStore.allHistoryEntries(),
+                clock: context.environment.systemServices.clock
+            ) { [weak capture, weak lifecycle, weak video] in
+                guard let capture, let lifecycle, let video else { return false }
+                let permissions = capture.dependencies.permissions
+                return lifecycle.onboardingPresentationMode != .firstRun && lifecycle.errorMessage == nil
+                    && !capture.isWorking && !capture.isCapturePrivacyLocked && !capture.isInteractiveCaptureActive
+                    && !capture.isShowingWindowPicker && !capture.isConnectedDeviceSessionActive
+                    && !capture.privateCaptureEnabled && capture.captureRecovery == nil
+                    && permissions.permissionStatus.hasScreenRecording && permissions.permissionSetupGuide == nil
+                    && permissions.activePermissionRequest == nil && !video.blocksNewCapture && capture.guide?.isActive != true
+            }
+        }
+        #endif
+        return documents
     }
 
     static func makeToolWorkflow(context: AppModelCompositionContext) -> ToolWorkflowModel {

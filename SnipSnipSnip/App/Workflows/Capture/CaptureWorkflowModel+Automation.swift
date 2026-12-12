@@ -77,6 +77,7 @@ extension CaptureWorkflowModel {
         do {
             let destination = try automationCaptureDestinationContext(for: request)
             prepareCaptureIntent(destination.intent)
+            activeCaptureContext.automationInteractionPolicy = request.interactionPolicy
             activeCaptureContext.allowsCapturePreview = false
             var leavesCaptureIntentPending = false
             defer {
@@ -150,6 +151,7 @@ extension CaptureWorkflowModel {
         do {
             let destination = try automationCaptureDestinationContext(for: request)
             prepareCaptureIntent(destination.intent)
+            activeCaptureContext.automationInteractionPolicy = request.interactionPolicy
             activeCaptureContext.allowsCapturePreview = false
             var leavesCaptureIntentPending = false
             defer {
@@ -245,6 +247,7 @@ extension CaptureWorkflowModel {
         do {
             let destination = try automationCaptureDestinationContext(for: request)
             prepareCaptureIntent(destination.intent)
+            activeCaptureContext.automationInteractionPolicy = request.interactionPolicy
             activeCaptureContext.allowsCapturePreview = false
             var leavesCaptureIntentPending = false
             defer {

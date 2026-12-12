@@ -251,7 +251,7 @@ final class DocumentSaveConsistencyTests: XCTestCase {
         let fixture = try SaveConsistencyFixture()
         defer { fixture.cleanUp() }
         var recording = try await VideoTestMedia.make(in: fixture.root, duration: 6, width: 64, height: 48)
-        let temporarySource = TemporaryVideoMediaManager.recordingOutputURL()
+        let temporarySource = try TemporaryVideoMediaManager.recordingOutputURL()
         try FileManager.default.copyItem(at: recording.sourceURL, to: temporarySource)
         defer { try? FileManager.default.removeItem(at: temporarySource) }
         recording.sourceURL = temporarySource

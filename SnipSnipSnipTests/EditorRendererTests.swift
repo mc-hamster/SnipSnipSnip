@@ -174,6 +174,17 @@ final class EditorRendererTests: XCTestCase {
         XCTAssertEqual(zoomed.right.y, base.right.y * 2, accuracy: 0.001)
     }
 
+    func testUnavailableFilterCoversTheRotatedMaskWithOpaquePixels() throws {
+        let context = try XCTUnwrap(SRGBBitmapContext.make(width: 60, height: 60))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 60, height: 60))
+        EditorRenderer.drawFilteredRedaction(nil, rect: CGRect(x: 12, y: 26, width: 36, height: 8),
+                                             rotationDegrees: 90, in: context) { _ in XCTFail("Unexpected filter image") }
+        let output = try XCTUnwrap(context.makeImage())
+        XCTAssertEqual(samplePixel(in: output, topLeftX: 30, topLeftY: 20), PixelSample(red: 0, green: 0, blue: 0, alpha: 255))
+        XCTAssertEqual(samplePixel(in: output, topLeftX: 18, topLeftY: 30), PixelSample(red: 255, green: 255, blue: 255, alpha: 255))
+    }
+
     func testSolidRedactionFillsRenderedRegion() {
         let image = makeCoordinateImage(width: 60, height: 40)
         let annotation = Annotation.makeSolidRedaction(in: CGRect(x: 10, y: 8, width: 24, height: 16))

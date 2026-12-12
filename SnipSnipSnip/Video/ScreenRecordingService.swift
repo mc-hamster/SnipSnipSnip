@@ -234,7 +234,7 @@ struct ScreenRecordingService {
         preferences: VideoRecordingPreferences,
         presentationFrame: CGRect
     ) async throws -> ScreenRecordingSession {
-        let outputURL = TemporaryVideoMediaManager.recordingOutputURL(files: files)
+        let outputURL = try TemporaryVideoMediaManager.recordingOutputURL(files: files)
 
         try VideoStorageGuardrails.ensureCanStartRecording(
             width: configuration.width,
@@ -598,7 +598,7 @@ final class ScreenRecordingSession: ScreenRecordingPlatformEventSink {
     }
 
     func startRecordingSegment() throws {
-        let segmentOutputURL = TemporaryVideoMediaManager.recordingOutputURL(files: files)
+        let segmentOutputURL = try TemporaryVideoMediaManager.recordingOutputURL(files: files)
         let token = try platformSession.startRecordingSegment(to: segmentOutputURL)
         activeSegmentToken = token
         completionTracker.track(token: token, outputURL: segmentOutputURL)

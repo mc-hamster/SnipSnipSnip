@@ -55,6 +55,8 @@ nonisolated struct CaptureCompletionContext: Equatable, Sendable {
     var allowsCapturePreview = true
     /// Deferred output belongs to this exact interactive acquisition, not the next capture.
     var automationRequest: AutomationRequest?
+    /// Synchronous and deferred automation share provenance, but only deferred acquisitions own the output callback.
+    var automationInteractionPolicy: AutomationInteractionPolicy?
     /// Output choices belong to one preset attempt, including its recovery and
     /// target-selection continuations. They never apply to a later capture.
     var workflowPreset: CapturePreset?

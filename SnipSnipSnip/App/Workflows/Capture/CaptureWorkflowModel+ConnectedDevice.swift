@@ -162,17 +162,16 @@ extension CaptureWorkflowModel {
                             request: .connectedDevice(device),
                             isPrivateCapture: isPrivateCapture,
                             runOptions: runOptions,
-                            completionContext: sessionCaptureContext
+                            completionContext: sessionCaptureContext,
+                            onInstalled: {
+                                if let continuation = self.persistentSurfaceContinuationContext(after: sessionCaptureContext) {
+                                    sessionCaptureContext = continuation
+                                } else {
+                                    self.connectedDevicePreviewController?.close()
+                                }
+                                self.dependencies.lifecycle.requestMainWindowPresentation()
+                            }
                         )
-                        if let continuation =
-                            self.persistentSurfaceContinuationContext(
-                                after: sessionCaptureContext
-                            ) {
-                            sessionCaptureContext = continuation
-                        } else {
-                            self.connectedDevicePreviewController?.close()
-                        }
-                        self.dependencies.lifecycle.requestMainWindowPresentation()
                     },
                     openRecording: { [weak self] recording in
                         guard let self else {

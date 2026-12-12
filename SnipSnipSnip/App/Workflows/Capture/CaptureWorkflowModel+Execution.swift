@@ -51,19 +51,21 @@ extension CaptureWorkflowModel {
         do {
             try await runCaptureDelayIfNeeded(actionName: "Capturing", delay: resolvedRunOptions.captureDelay)
             let capture = try await action()
-            try completeCapture(
-                capture,
-                request: request,
-                isPrivateCapture: isPrivateCapture,
-                runOptions: resolvedRunOptions,
-                completionContext: captureContext,
-                allowsCapturePreview: allowsCapturePreview
-            )
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                do {
+                    try completeCapture(
+                        capture, request: request, isPrivateCapture: isPrivateCapture,
+                        runOptions: resolvedRunOptions, completionContext: captureContext,
+                        allowsCapturePreview: allowsCapturePreview,
+                        completion: { continuation.resume(with: $0) }
+                    )
+                } catch { continuation.resume(throwing: error) }
+            }
             return true
         } catch {
             if let failureHandler {
                 failureHandler(error)
-            } else {
+            } else if !(error is CancellationError) {
                 present(error, recovering: request, captureContext: captureContext)
             }
             return false

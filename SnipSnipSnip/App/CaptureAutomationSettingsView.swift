@@ -245,6 +245,21 @@ struct CaptureAutomationSettingsView: View {
                         : "Replay onboarding whenever you want a guided walkthrough. Support requests and feature requests start from the support page.")
                 }
 
+                Section("Support SnipSnipSnip") {
+                    if let review = AppLinks.appStoreReview(for: capabilities) {
+                        Text("SnipSnipSnip is 100% free and open source.")
+                            .font(.headline)
+                        Text("Your feedback keeps this project going and helps me decide what to build next.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(review.title) { documents.openAppStoreReviewPage() }
+                            .settingsSearchTarget("general.rate")
+                    }
+                    Button("Send Feedback") {
+                        openURL(AppLinks.feedback)
+                    }
+                    .settingsSearchTarget("general.feedback")
+                }
+
                 Section("Quick Controls") {
                     Toggle(
                         "Show Quick Controls when \(AppBranding.displayName) starts",

@@ -5,21 +5,36 @@ nonisolated enum TemporaryVideoMediaManager {
     static let exportAttemptPrefix = "SnipSnipSnip-export-"
     private static let ownedFileExtensions: Set<String> = ["mp4", "mov"]
 
+    static let currentRunID = UUID()
+
+    static func namespaceDirectory(in temporaryDirectory: URL, namespace: AppNamespace = .current) -> URL {
+        temporaryDirectory.appendingPathComponent(namespace.supportDirectoryName, isDirectory: true)
+            .appendingPathComponent("Video", isDirectory: true)
+    }
+
+    private static func runDirectory(files: any FileSystemServicing) -> URL {
+        namespaceDirectory(in: files.temporaryDirectory)
+            .appendingPathComponent(currentRunID.uuidString, isDirectory: true)
+    }
+
     static func recordingOutputURL(
         files: any FileSystemServicing = SystemFileService(),
         format: VideoExportFormat = .mp4
-    ) -> URL {
-        files.temporaryDirectory
-            .appendingPathComponent("\(recordingPrefix)\(UUID().uuidString)")
-            .appendingPathExtension(format.fileExtension)
+    ) throws -> URL {
+        try allocateURL(prefix: recordingPrefix, format: format, files: files)
     }
 
     static func exportAttemptURL(
         files: any FileSystemServicing = SystemFileService(),
         format: VideoExportFormat
-    ) -> URL {
-        files.temporaryDirectory
-            .appendingPathComponent("\(exportAttemptPrefix)\(UUID().uuidString)")
+    ) throws -> URL {
+        try allocateURL(prefix: exportAttemptPrefix, format: format, files: files)
+    }
+
+    private static func allocateURL(prefix: String, format: VideoExportFormat, files: any FileSystemServicing) throws -> URL {
+        let directory = runDirectory(files: files)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("\(prefix)\(UUID().uuidString)")
             .appendingPathExtension(format.fileExtension)
     }
 
@@ -28,7 +43,7 @@ nonisolated enum TemporaryVideoMediaManager {
         files: any FileSystemServicing = SystemFileService()
     ) -> Bool {
         let standardizedURL = url.standardizedFileURL
-        let temporaryDirectoryURL = files.temporaryDirectory.standardizedFileURL
+        let temporaryDirectoryURL = runDirectory(files: files).standardizedFileURL
 
         guard standardizedURL.deletingLastPathComponent() == temporaryDirectoryURL else {
             return false
@@ -46,6 +61,9 @@ nonisolated enum TemporaryVideoMediaManager {
         }
 
         let baseName = nsFileName.deletingPathExtension
-        return baseName.hasPrefix(recordingPrefix) || baseName.hasPrefix(exportAttemptPrefix)
+        for prefix in [exportAttemptPrefix, recordingPrefix] where baseName.hasPrefix(prefix) {
+            if UUID(uuidString: String(baseName.dropFirst(prefix.count))) != nil { return true }
+        }
+        return false
     }
 }

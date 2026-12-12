@@ -140,9 +140,12 @@ nonisolated enum SSSVideoDocumentPackage {
 
         let manifest = try loadManifest(from: manifestURL, files: files)
 
-        let mediaURL = url.appendingPathComponent(manifest.assets.media)
+        guard let mediaURL = PackageAssetPath.resolve(manifest.assets.media, in: url),
+              PackageAssetPath.resolve(manifest.assets.posterImage, in: url) != nil else {
+            throw SSSVideoDocumentError.invalidManifest
+        }
 
-        guard files.fileExists(atPath: mediaURL.path) else {
+        guard files.fileExists(atPath: mediaURL.path), !files.directoryExists(at: mediaURL) else {
             throw SSSVideoDocumentError.missingMedia
         }
 
@@ -185,8 +188,8 @@ nonisolated enum SSSVideoDocumentPackage {
     ) -> URL? {
         let manifestURL = packageURL.appendingPathComponent(manifestFilename)
         let assetName = (try? loadManifest(from: manifestURL, files: files).assets.posterImage) ?? posterFilename
-        let previewURL = packageURL.appendingPathComponent(assetName)
-        return files.fileExists(atPath: previewURL.path) ? previewURL : nil
+        guard let previewURL = PackageAssetPath.resolve(assetName, in: packageURL) else { return nil }
+        return files.fileExists(atPath: previewURL.path) && !files.directoryExists(at: previewURL) ? previewURL : nil
     }
 
     nonisolated static func loadPosterImage(

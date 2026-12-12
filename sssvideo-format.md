@@ -38,6 +38,8 @@ The loader accepts format versions `2...3`. Version 1 remains unsupported. Versi
 - `media`: usually `media.mp4`.
 - `posterImage`: usually `poster.png`.
 
+Media and poster paths may use subdirectories. Both must resolve to locations inside the package, including when a path contains a symbolic link. The reader rejects an invalid asset reference before opening the recording.
+
 ### `recording`
 
 - `kind`: `region`, `window`, or `fullscreen`.

@@ -625,6 +625,55 @@ final class DocumentRecoveryStoreTests: XCTestCase {
         try? FileManager.default.removeItem(at: rootURL)
     }
 
+    func testClearSnipHistoryPreservesOtherFilesInTheSelectedFolder() throws {
+        let root = try makeTemporaryTestDirectory()
+        let store = DocumentRecoveryStore(baseURL: root)
+        let foreignIndex = root.appendingPathComponent("search-index.json")
+        let foreignData = Data(#"{"entries":[],"version":1,"owner":"meeting-notes"}"#.utf8)
+        try foreignData.write(to: foreignIndex)
+        let id = try store.createSession(title: "Screenshot", sourceDocumentURL: nil)
+        let neighbor = root.appendingPathComponent("sessions/\(id.uuidString)/notes.txt")
+        try Data([2]).write(to: neighbor)
+        let note = root.appendingPathComponent("Meeting notes.txt")
+        try Data("Keep this document".utf8).write(to: note)
+        let recovery = root.appendingPathComponent("Videos/last-session.sssvideo", isDirectory: true)
+        let unrelated = root.appendingPathComponent("sessions/Meeting", isDirectory: true)
+        let exclusions = root.appendingPathComponent(DocumentRecoveryStore.privacyExclusionsDirectoryName, isDirectory: true)
+        try FileManager.default.createDirectory(at: exclusions, withIntermediateDirectories: true)
+        let foreignMarker = exclusions.appendingPathComponent("\(UUID()).excluded")
+        try Data([3]).write(to: foreignMarker)
+        for directory in [recovery, unrelated] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data([1]).write(to: directory.appendingPathComponent("keep"))
+        }
+        try store.clearArchive()
+        XCTAssertEqual(try Data(contentsOf: neighbor), Data([2]))
+        XCTAssertEqual(try Data(contentsOf: foreignMarker), Data([3]))
+        XCTAssertEqual(try Data(contentsOf: foreignIndex), foreignData)
+        XCTAssertTrue(store.allHistoryEntries().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: foreignIndex), foreignData)
+        for directory in [recovery, unrelated] {
+            XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent("keep")), Data([1]))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: note.path), "Clearing snip history removed the unrelated document")
+    }
+
+    func testUnrelatedFilesDoNotEvictSnipHistory() throws {
+        let root = try makeTemporaryTestDirectory()
+        let store = DocumentRecoveryStore(baseURL: root)
+        let id = try store.createSession(title: "Screenshot", sourceDocumentURL: nil)
+        let document = makeEditableDocument()
+        try store.saveCheckpoint(sessionID: id, title: "Screenshot", sourceDocumentURL: nil,
+                                 label: "Capture", document: document, previewImage: document.capture.image,
+                                 pendingRecovery: true, hasUnsavedChanges: true)
+        let quota = try store.archiveSizeInBytes() + 16_384
+        let note = root.appendingPathComponent("Unrelated fixture.dat")
+        try Data((0..<524_288).map { UInt8(truncatingIfNeeded: ($0 ^ ($0 >> 4)) &* 1753) }).write(to: note)
+        let result = try store.pruneArchiveAndMeasure(maximumSizeBytes: quota)
+        XCTAssertFalse(result.didPrune, "An unrelated file triggered automatic checkpoint deletion")
+        XCTAssertEqual(store.historyEntries(for: id).count, 1)
+    }
+
     func testArchiveSizeAndClearArchive() throws {
         let rootURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let store = retainForTestLifetime(DocumentRecoveryStore(baseURL: rootURL))

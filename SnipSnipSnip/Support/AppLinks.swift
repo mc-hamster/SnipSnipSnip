@@ -1,6 +1,24 @@
 import Foundation
 
+nonisolated struct AppStoreReviewLink {
+    let title: String
+    let url: URL
+}
+
 nonisolated enum AppLinks {
+    static func appStoreReview(for capabilities: AppCapabilitySnapshot) -> AppStoreReviewLink? {
+#if APP_STORE_BUILD || DEBUG
+        guard capabilities.buildTarget == .release, capabilities.isEnabled(.appStoreReviews) else { return nil }
+        return AppStoreReviewLink(
+            title: String(localized: "Rate SnipSnipSnip on the App Store"),
+            url: URL(string: "https://apps.apple.com/app/id6761775175?action=write-review")!
+        )
+#else
+        return nil
+#endif
+    }
+
+    static let feedback = URL(string: "https://www.oontz.com/contact/")!
     static let website = URL(string: "https://www.oontz.com")!
     static let snipSnipSnipProduct = URL(string: "https://www.oontz.com/apps/snipsnipsnip/")!
     static let privacyPolicy = URL(string: "https://www.oontz.com/apps/snipsnipsnip/privacy")!

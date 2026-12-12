@@ -388,7 +388,7 @@ enum VideoExporter {
                 hasAudio: hasAudioTrack,
                 attemptIndex: attemptIndex
             )
-            let attemptURL = TemporaryVideoMediaManager.exportAttemptURL(format: format)
+            let attemptURL = try TemporaryVideoMediaManager.exportAttemptURL(format: format)
 
             logSizeConstrained("[\(exportRunID)] ---------- ATTEMPT \(attemptIndex + 1)/\(attemptCount) BEGIN ----------")
             logSizeConstrained(

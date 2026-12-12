@@ -31,6 +31,7 @@ final class ClipboardHistoryStore: ObservableObject {
     @Published private(set) var recoveryMessage: String?
     @Published private(set) var storageWriteErrorMessage: String?
     @Published private(set) var pendingDeletions: [ClipboardPendingDeletion] = []
+    private var pendingAssetRemovals = Set<String>()
     private var deletionExpiryTask: Task<Void, Never>?
 
     var canUndoDeletion: Bool { pendingDeletions.contains { $0.expiresAt > Date() } }
@@ -90,15 +91,8 @@ final class ClipboardHistoryStore: ObservableObject {
             scheduleDeletionExpiry()
             migrateAssetsToEncryption()
             if !decrypted.wasEncrypted || imageMigration.changed {
+                pendingAssetRemovals.formUnion(imageMigration.obsoleteAssets)
                 persist()
-                // Save the consolidated index before removing obsolete assets.
-                // Preserve any asset shared with a retained or recoverable item.
-                if storageWriteErrorMessage == nil {
-                    let retainedAssets = Set((items + pendingDeletions.map(\.item)).flatMap(Self.assetNames))
-                    imageMigration.obsoleteAssets.subtracting(retainedAssets).forEach {
-                        try? fileManager.removeItem(at: assetsURL.appendingPathComponent($0))
-                    }
-                }
             }
         } catch {
             items = []
@@ -486,7 +480,7 @@ final class ClipboardHistoryStore: ObservableObject {
                 items[index].collectionNames.append(name)
             }
             items[index].normalizedSearchText = Self.normalizedSearchText(for: items[index])
-            deleteAssets(for: deletion.item)
+            queueAssetRemoval(for: deletion.item)
             let id = items[index].id
             items.sort(by: Self.timelineSort)
             persist()
@@ -504,7 +498,7 @@ final class ClipboardHistoryStore: ObservableObject {
         let expired = pendingDeletions.filter { $0.expiresAt <= now }
         guard !expired.isEmpty else { return }
         expired.forEach {
-            deleteAssets(for: $0.item)
+            queueAssetRemoval(for: $0.item)
             imageCache.removeObject(forKey: $0.item.id.uuidString as NSString)
         }
         pendingDeletions.removeAll { $0.expiresAt <= now }
@@ -524,21 +518,21 @@ final class ClipboardHistoryStore: ObservableObject {
     }
 
     func clearUnpinned() {
-        pendingDeletions.filter { !$0.item.isPinned }.forEach { deleteAssets(for: $0.item) }
+        pendingDeletions.filter { !$0.item.isPinned }.forEach { queueAssetRemoval(for: $0.item) }
         pendingDeletions.removeAll { !$0.item.isPinned }
         scheduleDeletionExpiry()
         let removedItems = items.filter { !$0.isPinned }
-        removedItems.forEach(deleteAssets)
+        removedItems.forEach(queueAssetRemoval)
         removedItems.forEach { imageCache.removeObject(forKey: $0.id.uuidString as NSString) }
         items.removeAll { !$0.isPinned }
         persist()
     }
 
     func clearAll() {
-        pendingDeletions.forEach { deleteAssets(for: $0.item) }
+        pendingDeletions.forEach { queueAssetRemoval(for: $0.item) }
         pendingDeletions = []
         scheduleDeletionExpiry()
-        items.forEach(deleteAssets)
+        items.forEach(queueAssetRemoval)
         imageCache.removeAllObjects()
         items.removeAll()
         persist()
@@ -554,13 +548,16 @@ final class ClipboardHistoryStore: ObservableObject {
 
         if let existingIndex = items.firstIndex(where: { $0.contentHash == item.contentHash }) {
             if items[existingIndex].copiedAt > item.copiedAt {
-                deleteAssets(for: item)
+                // These fresh assets were never added to an index.
+                for name in Self.assetNames(for: item) {
+                    try? fileManager.removeItem(at: assetsURL.appendingPathComponent(name))
+                }
                 return
             }
             insertedItem.id = items[existingIndex].id
             insertedItem.isPinned = items[existingIndex].isPinned
             insertedItem.collectionNames = items[existingIndex].collectionNames
-            deleteAssets(for: items[existingIndex])
+            queueAssetRemoval(for: items[existingIndex])
             imageCache.removeObject(forKey: items[existingIndex].id.uuidString as NSString)
             items.remove(at: existingIndex)
         }
@@ -575,14 +572,14 @@ final class ClipboardHistoryStore: ObservableObject {
         if preferences.retentionDays > 0,
            let cutoff = Calendar.current.date(byAdding: .day, value: -preferences.retentionDays, to: Date()) {
             let expiredItems = items.filter { !$0.isPinned && $0.copiedAt < cutoff }
-            expiredItems.forEach(deleteAssets)
+            expiredItems.forEach(queueAssetRemoval)
             expiredItems.forEach { imageCache.removeObject(forKey: $0.id.uuidString as NSString) }
             items.removeAll { !$0.isPinned && $0.copiedAt < cutoff }
         }
 
         while items.count > preferences.maxItemCount,
               let removalIndex = items.lastIndex(where: { !$0.isPinned }) {
-            deleteAssets(for: items[removalIndex])
+            queueAssetRemoval(for: items[removalIndex])
             imageCache.removeObject(forKey: items[removalIndex].id.uuidString as NSString)
             items.remove(at: removalIndex)
         }
@@ -591,7 +588,7 @@ final class ClipboardHistoryStore: ObservableObject {
         while totalSize > preferences.maxStorageBytes,
               let removalIndex = items.lastIndex(where: { !$0.isPinned }) {
             totalSize = max(0, totalSize - max(items[removalIndex].byteSize, 0))
-            deleteAssets(for: items[removalIndex])
+            queueAssetRemoval(for: items[removalIndex])
             imageCache.removeObject(forKey: items[removalIndex].id.uuidString as NSString)
             items.remove(at: removalIndex)
         }
@@ -609,6 +606,7 @@ final class ClipboardHistoryStore: ObservableObject {
                 encryptedData,
                 to: indexURL
             )
+            removeUnreferencedAssetsAfterCommit()
             storageWriteErrorMessage = nil
         } catch {
             storageWriteErrorMessage = "Recent Clipboard History changes could not be saved. Keep the app open, check available disk space and storage access, then try again."
@@ -630,9 +628,19 @@ final class ClipboardHistoryStore: ObservableObject {
         }
     }
 
-    private func deleteAssets(for item: ClipboardItem) {
-        Self.assetNames(for: item).forEach { assetName in
-            try? fileManager.removeItem(at: assetsURL.appendingPathComponent(assetName))
+    private func queueAssetRemoval(for item: ClipboardItem) {
+        pendingAssetRemovals.formUnion(Self.assetNames(for: item))
+    }
+
+    private func removeUnreferencedAssetsAfterCommit() {
+        guard !pendingAssetRemovals.isEmpty else { return }
+        let retained = Set((items + pendingDeletions.map(\.item)).flatMap(Self.assetNames))
+        pendingAssetRemovals.subtract(retained)
+        for name in pendingAssetRemovals {
+            let url = assetsURL.appendingPathComponent(name)
+            if !fileManager.fileExists(atPath: url.path) || (try? fileManager.removeItem(at: url)) != nil {
+                pendingAssetRemovals.remove(name)
+            }
         }
     }
 

@@ -75,6 +75,30 @@ final class GuideRendererPreviewTests: XCTestCase {
         }
     }
 
+    func testSecureFieldMaskTracksSourcePixelsThroughCropAndPresentation() throws {
+        let white = PixelSample(red: 255, green: 255, blue: 255, alpha: 255)
+        let image = makeSolidImage(width: 200, height: 120, color: white)
+        var step = makeStep(image: image)
+        step.session.redactions = [GuideRedaction(kind: .solid, rect: CGRect(x: 120, y: 28, width: 32, height: 20))]
+        let cropped = CGRect(x: 100, y: 20, width: 80, height: 60)
+        let styled = ScreenshotPresentation(isEnabled: true, background: .transparent,
+                                           frame: .macOSWindow(.default), padding: 16, cornerRadius: 0, shadow: .off)
+        for presentation in [ScreenshotPresentation.plain, styled] {
+            let snapshot = makeEditorSnapshot(cropRect: cropped, presentation: presentation)
+            let edit = makeEditableDocument(capture: makeCapturedScreenshot(image: image),
+                                            session: makeEditorDocumentSession(initialSnapshot: snapshot))
+            let preview = try XCTUnwrap(GuideRenderer.renderStepPreview(step: step, image: image, theme: GuideTheme(), advancedEdit: edit))
+            let layout = ScreenshotPresentationRenderer.layout(contentSize: cropped.size, presentation: presentation)
+            let content = presentation.isEnabled ? layout.contentRect : CGRect(origin: .zero, size: cropped.size)
+            let atX = Int(preview.screenshotRect.minX + content.minX + content.width * 36 / cropped.width)
+            let atY = Int(preview.screenshotRect.minY + content.minY + content.height * 18 / cropped.height)
+            let protected = samplePixel(in: preview.image, topLeftX: atX, topLeftY: atY)
+            XCTAssertLessThan(protected.red, 90)
+            XCTAssertEqual(protected.alpha, 255)
+            XCTAssertGreaterThan(samplePixel(in: preview.image, topLeftX: atX, topLeftY: atY + 27).red, 200)
+        }
+    }
+
     private func makeStep(image: CGImage) -> GuideStep {
         GuideStep(sequence: 1, eventKind: .manual, caption: "Review the scrolling image.",
                   session: GuideStepSession(sourceCoordinateRect: CGRect(x: 0, y: 0, width: 800, height: 600), sourcePixelSize: CGSize(width: image.width, height: image.height)))

@@ -56,6 +56,7 @@ extension DocumentWorkflowModel {
             present(error)
             return
         }
+        let exportedRevision = controller.persistenceRevision
         let preflight: CompositionOutputPreflight
         do {
             preflight = try CompositionOutputExporter.preflight(
@@ -177,6 +178,7 @@ extension DocumentWorkflowModel {
                     return
                 }
                 self.finishCompositionExport(id: exportID)
+                self.considerAppReview(expectedEditor: controller, revision: exportedRevision)
                 var message = String(
                     localized: "Exported \(format.label) to \(destination.lastPathComponent)."
                 )

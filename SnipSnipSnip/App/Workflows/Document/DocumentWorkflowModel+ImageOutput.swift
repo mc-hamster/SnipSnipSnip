@@ -11,12 +11,34 @@ extension DocumentWorkflowModel {
             exportComposition(as: compositionFormat, appearance: appearance)
             return
         }
-        editorController?.saveAnnotatedImage(
+        guard let controller = editorController else { return }
+        let exportedRevision = controller.persistenceRevision
+        controller.saveAnnotatedImage(
             appearance: appearance,
             format: format,
             filenameTemplate: ScreenshotFilenameTemplate(pattern: screenshotFilenameTemplate),
             exportOptions: screenshotImageExportOptions
-        )
+        ) { [weak self, weak controller] in
+            guard let controller else { return }
+            self?.considerAppReview(expectedEditor: controller, revision: exportedRevision)
+        }
+    }
+
+    func considerAppReview(expectedEditor controller: EditorController?, revision: Int?) {
+        guard let appReview, editorController === controller, controller?.persistenceRevision == revision, controller?.isPrivateDocument != true,
+              !hasCapturePreview else { return }
+        let generation = controller?.documentGenerationID
+        appReview.considerRequest { [weak self] in
+            guard let self else { return false }
+            return self.editorController?.documentGenerationID == generation
+                && self.editorController?.persistenceRevision == revision
+                && self.editorController?.isPrivateDocument != true
+                && self.editorController?.outputActivity.isExporting != true
+                && self.editorController?.outputActivity.isCopying != true
+                && self.videoEditorController == nil && self.guideEditorController == nil
+                && !self.hasCapturePreview && !self.isShowingUnsavedChangesPrompt
+                && self.activeCompositionExportID == nil
+        }
     }
 
     func shareAnnotatedImage(appearance: ScreenshotOutputAppearance) {

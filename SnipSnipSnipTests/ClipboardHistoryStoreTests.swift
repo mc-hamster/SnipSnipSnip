@@ -84,6 +84,31 @@ final class ClipboardHistoryStoreTests: XCTestCase {
         XCTAssertTrue(store.items[0].isPinned)
     }
 
+    func testClipboardRecopySurvivesAnIndexWriteFailure() throws {
+        let root = try makeTemporaryTestDirectory()
+        let store = ClipboardHistoryStore(baseURL: root, keyProvider: TestClipboardEncryptionKeyProvider())
+        let bytes = try ImageExporter.pngData(for: makeCoordinateImage(width: 8, height: 8))
+        store.recordImageData(bytes, sourceApp: nil, preferences: .default)
+        let index = root.appendingPathComponent("clipboard-history.json")
+        let savedIndex = root.appendingPathComponent("last-written-index.json")
+        try FileManager.default.moveItem(at: index, to: savedIndex)
+        try FileManager.default.createDirectory(at: index, withIntermediateDirectories: false)
+        try Data([1]).write(to: index.appendingPathComponent("occupied"))
+        store.recordImageData(bytes, sourceApp: nil, preferences: .default)
+        XCTAssertNotNil(store.storageWriteErrorMessage)
+        try FileManager.default.removeItem(at: index)
+        try FileManager.default.moveItem(at: savedIndex, to: index)
+        let reloaded = ClipboardHistoryStore(baseURL: root, keyProvider: TestClipboardEncryptionKeyProvider())
+        let item = try XCTUnwrap(reloaded.items.first)
+        XCTAssertEqual(reloaded.dataForPasteboard(for: item), bytes)
+        let originalAsset = try XCTUnwrap(reloaded.assetURL(for: item))
+        store.retryStorage()
+        XCTAssertNil(store.storageWriteErrorMessage)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: originalAsset.path))
+        let saved = ClipboardHistoryStore(baseURL: root, keyProvider: TestClipboardEncryptionKeyProvider())
+        XCTAssertEqual(saved.dataForPasteboard(for: try XCTUnwrap(saved.items.first)), bytes)
+    }
+
     func testStorageRetryKeepsUnsavedItemsAfterWriteFailure() throws {
         let name = "ClipboardHistoryStoreTests.retryWrite"
         removeStore(named: name)

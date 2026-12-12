@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import CoreGraphics
 import CoreText
+import Darwin
 import Foundation
 import ImageIO
 import QuartzCore
@@ -231,8 +232,7 @@ nonisolated enum GuideExporter {
             return url
         case .stepImages:
             let url = directory.appendingPathComponent(basename, isDirectory: true)
-            try writeStepImages(steps: steps, document: document, to: url, progress: progress)
-            return url
+            return try writeStepImages(steps: steps, document: document, to: url, progress: progress)
         case .slideshowMP4:
             let url = fileURL(in: directory, basename: basename, extension: "mp4")
             try await writeSlideshow(steps: steps, document: document, to: url, progress: progress)
@@ -533,7 +533,7 @@ nonisolated enum GuideExporter {
         document: EditableGuideDocument,
         to destination: URL,
         progress: GuideExportProgressHandler?
-    ) throws {
+    ) throws -> URL {
         cleanupInterruptedTemporaryFiles(for: destination)
         let temporary = destination.deletingLastPathComponent().appendingPathComponent(
             "\(destination.lastPathComponent).\(UUID().uuidString).tmp",
@@ -555,7 +555,31 @@ nonisolated enum GuideExporter {
                 progress: progress
             )
         }
-        try replace(destination, with: temporary)
+        // Install exclusively: even concurrent exports must preserve a folder that already exists.
+        let parent = destination.deletingLastPathComponent()
+        var candidate = destination
+        var suffix = 2
+        while true {
+            try Task.checkCancellation()
+            if renamex_np(temporary.path, candidate.path, UInt32(RENAME_EXCL)) == 0 { return candidate }
+            var code = errno
+            if code == ENOTSUP {
+                // Some network and removable volumes only provide POSIX rename. Reserve a new
+                // directory exclusively first. rename can replace it only while it is empty.
+                if mkdir(candidate.path, 0o700) == 0 {
+                    if rename(temporary.path, candidate.path) == 0 { return candidate }
+                    code = errno
+                    _ = rmdir(candidate.path)
+                } else {
+                    code = errno
+                }
+            }
+            guard code == EEXIST || code == ENOTEMPTY else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            }
+            candidate = parent.appendingPathComponent("\(destination.lastPathComponent) \(suffix)", isDirectory: true)
+            suffix += 1
+        }
     }
 
     private static func writeSlideshow(
@@ -1236,6 +1260,21 @@ nonisolated enum GuideExporter {
 }
 
 nonisolated enum GuideZIPWriter {
+    @concurrent static func writeFiles(in directory: URL, to destination: URL) async throws {
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let writer = try Stream(url: destination)
+        do {
+            for file in files {
+                try writer.addFile(name: file.lastPathComponent, url: file)
+            }
+            try writer.finish()
+        } catch {
+            writer.cancel()
+            throw error
+        }
+    }
+
     static func write(entries: [(String, Data)], to url: URL) throws {
         let writer = try Stream(url: url)
         do {
