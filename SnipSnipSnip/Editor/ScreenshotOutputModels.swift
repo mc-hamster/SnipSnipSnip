@@ -48,6 +48,8 @@ enum EditorNoticeAction: Equatable {
 }
 
 struct EditorNotice: Identifiable, Equatable {
+    static let exportDuration: TimeInterval = 6
+
     let id: UUID
     let message: String
     let accessibilityAnnouncement: String

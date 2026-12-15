@@ -49,6 +49,35 @@ final class DocumentSaveConsistencyTests: XCTestCase {
         XCTAssertFalse(fixture.documents.hasUnsavedChanges)
     }
 
+    func testAutomationPackageCollisionPreservesOtherWriterAndEditorState() async throws {
+        let fixture = try SaveConsistencyFixture()
+        defer { fixture.cleanUp() }
+        let original = fixture.root.appendingPathComponent("Current.sss")
+        let controller = fixture.installScreenshot(documentURL: original)
+        controller.addAnnotation(Annotation.makeText(at: CGPoint(x: 5, y: 5)).updatingText("Unsaved"))
+        let destination = fixture.root.appendingPathComponent("Other.sss")
+        let marker = destination.appendingPathComponent("marker")
+        fixture.capture.beforeWork = {
+            do {
+                try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: false)
+                try Data("other writer".utf8).write(to: marker)
+            } catch { XCTFail(error.localizedDescription) }
+        }
+        do {
+            _ = try await fixture.documents.saveAutomationDocument(controller, to: destination, overwrite: false)
+            XCTFail("Overwrote the competing package")
+        } catch CocoaError.fileWriteFileExists {}
+        XCTAssertEqual(try Data(contentsOf: marker), Data("other writer".utf8))
+        XCTAssertEqual(fixture.documents.currentDocumentURL, original)
+        XCTAssertTrue(fixture.documents.hasUnsavedChanges)
+        fixture.capture.beforeWork = nil
+        let saved = try await fixture.documents.saveAutomationDocument(controller, to: destination, overwrite: true)
+        XCTAssertTrue(saved)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        XCTAssertEqual(fixture.documents.currentDocumentURL, destination)
+        XCTAssertFalse(fixture.documents.hasUnsavedChanges)
+    }
+
     func testSaveAndContinueDoesNotDiscardEditsMadeDuringSaving() async throws {
         let fixture = try SaveConsistencyFixture()
         defer { fixture.cleanUp() }

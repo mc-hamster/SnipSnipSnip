@@ -247,9 +247,9 @@ struct CaptureAutomationSettingsView: View {
 
                 Section("Support SnipSnipSnip") {
                     if let review = AppLinks.appStoreReview(for: capabilities) {
-                        Text("SnipSnipSnip is 100% free and open source.")
-                            .font(.headline)
-                        Text("Your feedback keeps this project going and helps me decide what to build next.")
+                        Text("SnipSnipSnip is free and open source. If it’s become part of your day, an honest review helps others discover it.")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("Your feedback also helps me decide what to build next.")
                             .fixedSize(horizontal: false, vertical: true)
                         Button(review.title) { documents.openAppStoreReviewPage() }
                             .settingsSearchTarget("general.rate")

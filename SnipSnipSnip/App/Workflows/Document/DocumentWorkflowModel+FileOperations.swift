@@ -158,6 +158,15 @@ extension DocumentWorkflowModel {
 
     @discardableResult
     func saveDocument(_ controller: EditorController, to url: URL) async -> Bool {
+        do {
+            return try await writeScreenshot(controller, to: url, overwrite: true)
+        } catch {
+            present(error)
+            return false
+        }
+    }
+
+    func writeScreenshot(_ controller: EditorController, to url: URL, overwrite: Bool) async throws -> Bool {
         controller.commitPendingTextEdits()
 
         let wasCurrentController = editorController === controller
@@ -167,36 +176,31 @@ extension DocumentWorkflowModel {
             document: document,
             renderInput: controller.compositionDocumentPreviewInput(),
             url: url,
+            overwrite: overwrite,
             includeUIMapSearchText: windowUIMapEnabled,
             files: systemServices.files
         )
 
-        do {
-            try await performDocumentWork(message: "Saving") {
-                try await withSecurityScopedAccess(to: url) {
-                    try await DocumentPackageWriter.saveScreenshot(payload)
-                }
+        try await performDocumentWork(message: "Saving") {
+            try await withSecurityScopedAccess(to: url) {
+                try await DocumentPackageWriter.saveScreenshot(payload)
             }
-            guard editorController === controller else {
-                // A background save may finish after another document opens.
-                // Its file is valid, but it must not relabel that editor or
-                // allow an old Save-and-Continue action to replace it.
-                return !wasCurrentController
-            }
-            currentDocumentURL = url
-            savedDocumentSession = document.session
-            controller.markDocumentSavedInCurrentFormat()
-            savedEditorAutosaveState = savedState
-            updateDocumentChangeTracking()
-            recordRecoveryCheckpoint(for: controller, label: hasUnsavedChanges ? "Autosave" : "Saved", pendingRecovery: hasUnsavedChanges)
-            return true
-        } catch {
-            present(error)
-            return false
         }
+        guard editorController === controller else {
+            // A background save may finish after another document opens.
+            // Its file is valid, but it must not relabel that editor or
+            // allow an old Save-and-Continue action to replace it.
+            return !wasCurrentController
+        }
+        currentDocumentURL = url
+        savedDocumentSession = document.session
+        controller.markDocumentSavedInCurrentFormat()
+        savedEditorAutosaveState = savedState
+        updateDocumentChangeTracking()
+        recordRecoveryCheckpoint(for: controller, label: hasUnsavedChanges ? "Autosave" : "Saved", pendingRecovery: hasUnsavedChanges)
+        return true
     }
 
-    @discardableResult
     func saveCurrentVideoDocument(_ controller: VideoEditorController) async -> Bool {
         let targetURL: URL
 
@@ -434,6 +438,7 @@ nonisolated private struct ScreenshotDocumentWritePayload: @unchecked Sendable {
     let document: EditableScreenshotDocument
     let renderInput: CompositionDocumentPreviewInput
     let url: URL
+    let overwrite: Bool
     let includeUIMapSearchText: Bool
     let files: any FileSystemServicing
 }
@@ -459,6 +464,7 @@ nonisolated private enum DocumentPackageWriter {
                 document: payload.document,
                 previewImage: presentedPreviewImage,
                 to: payload.url,
+                overwrite: payload.overwrite,
                 includeUIMapSearchText: payload.includeUIMapSearchText,
                 files: payload.files
             )

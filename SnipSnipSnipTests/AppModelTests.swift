@@ -86,22 +86,29 @@ final class AppModelTests: XCTestCase {
             history.append(makeHistoryEntry(label: "Autosave", searchableText: "", sessionID: session, savedAt: date))
             history.append(makeHistoryEntry(searchableText: "", sessionID: session, savedAt: date))
         }
-        let partial = AppReviewProgress(history: Array(history.prefix(38)) + [history[1]], now: now)
+        var partial = AppReviewProgress(history: Array(history.prefix(38)) + [history[1]], now: now)
+        partial.beginVersion("1", at: now.addingTimeInterval(-3 * day))
         XCTAssertEqual(partial.captureCount, 19)
         XCTAssertFalse(partial.isEligible(at: now, version: "1"))
         var progress = AppReviewProgress(history: history, now: now)
-        XCTAssertTrue(progress.isEligible(at: now, version: "1"))
-        progress.recordRequest(at: now, version: "1")
-        let restored = try JSONDecoder().decode(AppReviewProgress.self, from: JSONEncoder().encode(progress))
-        XCTAssertFalse(restored.isEligible(at: now.addingTimeInterval(121 * day), version: "1"))
-        XCTAssertFalse(restored.isEligible(at: now.addingTimeInterval(120 * day - 1), version: "2"))
-        XCTAssertTrue(restored.isEligible(at: now.addingTimeInterval(120 * day), version: "2"))
+        // A pre-upgrade history can satisfy every lifetime milestone on day one.
+        progress.beginVersion("1", at: now)
+        XCTAssertFalse(progress.isEligible(at: now, version: "1"))
+        let eligible = now.addingTimeInterval(3 * day)
+        XCTAssertTrue(progress.isEligible(at: eligible, version: "1"))
+        progress.recordRequest(at: eligible, version: "1")
+        var restored = try JSONDecoder().decode(AppReviewProgress.self, from: JSONEncoder().encode(progress))
+        XCTAssertFalse(restored.isEligible(at: eligible.addingTimeInterval(121 * day), version: "1"))
+        restored.beginVersion("2", at: eligible)
+        XCTAssertFalse(restored.isEligible(at: eligible.addingTimeInterval(120 * day - 1), version: "2"))
+        XCTAssertTrue(restored.isEligible(at: eligible.addingTimeInterval(120 * day), version: "2"))
     }
 
     func testAppReviewNeedsThreeCaptureDaysAndAWeekOfUse() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let day: TimeInterval = 86_400
         var progress = AppReviewProgress(history: [], now: start)
+        progress.beginVersion("1", at: start)
         for _ in 0..<20 { progress.recordCapture(at: start) }
         progress.recordCapture(at: start.addingTimeInterval(day))
         XCTAssertFalse(progress.isEligible(at: start.addingTimeInterval(7 * day), version: "1"))

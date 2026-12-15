@@ -192,7 +192,7 @@ extension DocumentWorkflowModel {
                     EditorNotice(
                         message: message,
                         action: .reveal(destination),
-                        dismissalDelaySeconds: 6
+                        dismissalDelaySeconds: EditorNotice.exportDuration
                     )
                 )
             } catch is CancellationError {

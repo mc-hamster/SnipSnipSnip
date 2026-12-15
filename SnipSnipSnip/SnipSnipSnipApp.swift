@@ -308,6 +308,9 @@ private struct HelpCommands: Commands {
             Button("Website", action: openWebsite)
             Button("Privacy Policy", action: openPrivacyPolicy)
             Button("Support", action: openSupport)
+            Button("Send Feedback") {
+                NSWorkspace.shared.open(AppLinks.feedback)
+            }
             if let review = AppLinks.appStoreReview(for: capabilities) {
                 Button(review.title, action: openReviewPage)
             }

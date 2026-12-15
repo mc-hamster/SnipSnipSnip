@@ -4,9 +4,18 @@ import StoreKit
 #endif
 
 @MainActor
+enum AppReviewOpportunity {
+    case backToCapture, export
+
+    var quietPeriod: Duration {
+        .seconds(2 + (self == .export ? EditorNotice.exportDuration : 0))
+    }
+}
+
+@MainActor
 protocol AppReviewRequesting: AnyObject {
     func recordCapture(at date: Date)
-    @discardableResult func considerRequest(whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>?
+    @discardableResult func considerRequest(after opportunity: AppReviewOpportunity, whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>?
     func didOpenReviewPage()
 }
 
@@ -24,6 +33,12 @@ struct AppReviewProgress: Codable {
     private(set) var firstUse: Date
     private(set) var captureCount = 0
     private(set) var captureDays: Set<Date> = []
+    private struct VersionStart: Codable {
+        let version: String
+        let date: Date
+    }
+    // Optional so older progress still decodes without losing capture or request history.
+    private var versionStart: VersionStart?
     private var lastRequest: Date?
     private var requestedVersions: Set<String> = []
 
@@ -46,10 +61,17 @@ struct AppReviewProgress: Codable {
         }
     }
 
+    mutating func beginVersion(_ version: String, at date: Date) {
+        guard !version.isEmpty, versionStart?.version != version else { return }
+        versionStart = VersionStart(version: version, date: date)
+    }
+
     func isEligible(at date: Date, version: String) -> Bool {
         guard captureCount >= 20, captureDays.count >= 3,
               date.timeIntervalSince(firstUse) >= 7 * 86_400,
-              !version.isEmpty, !requestedVersions.contains(version) else { return false }
+              let versionStart, versionStart.version == version,
+              date.timeIntervalSince(versionStart.date) >= 3 * 86_400,
+              !requestedVersions.contains(version) else { return false }
         guard let lastRequest else { return true }
         return date.timeIntervalSince(lastRequest) >= 120 * 86_400
     }
@@ -67,7 +89,7 @@ final class AppReviewCoordinator: AppReviewRequesting {
     private let version: String
     private let clock: any ClockProviding
     private let currentWindow: @MainActor () -> NSWindow?
-    private let pause: @MainActor () async throws -> Void
+    private let pause: @MainActor (Duration) async throws -> Void
     private let requestReview: @MainActor (NSViewController) -> Void
     private let isIdle: @MainActor () -> Bool
     private var progress: AppReviewProgress
@@ -78,7 +100,7 @@ final class AppReviewCoordinator: AppReviewRequesting {
         clock: any ClockProviding = SystemClock(),
         version: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
         currentWindow: @escaping @MainActor () -> NSWindow? = AppReviewCoordinator.activeMainWindow,
-        pause: @escaping @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(2)) },
+        pause: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         requestReview: @escaping @MainActor (NSViewController) -> Void = AppReviewCoordinator.requestSystemReview,
         isIdle: @escaping @MainActor () -> Bool
     ) {
@@ -94,8 +116,9 @@ final class AppReviewCoordinator: AppReviewRequesting {
             progress = saved
         } else {
             progress = AppReviewProgress(history: history(), now: clock.now())
-            save()
         }
+        progress.beginVersion(version, at: clock.now())
+        save()
     }
 
     private static func activeMainWindow() -> NSWindow? {
@@ -137,11 +160,11 @@ final class AppReviewCoordinator: AppReviewRequesting {
     }
 
     @discardableResult
-    func considerRequest(whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>? {
+    func considerRequest(after opportunity: AppReviewOpportunity, whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>? {
         pendingRequest?.cancel()
         guard progress.isEligible(at: clock.now(), version: version), isIdle(), let window = currentWindow() else { return nil }
         // Arm the observers before yielding. Each observer cancels only its own opportunity.
-        let delay = Task { [pause] in try await pause() }
+        let delay = Task { [pause] in try await pause(opportunity.quietPeriod) }
         let monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel, .magnify, .swipe]
         ) { event in

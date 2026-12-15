@@ -469,6 +469,46 @@ final class AutomationContractTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testAutomationDoesNotReplaceAnOccupiedNameMissedByPreflight() async throws {
+        let root = try makeTemporaryTestDirectory()
+        let defaults = makeDefaults(named: root.lastPathComponent)
+        defer { defaults.removePersistentDomain(forName: root.lastPathComponent) }
+        let app = retainForTestLifetime(AppModel(
+            defaults: defaults, recoveryStore: DocumentRecoveryStore(baseURL: root.appendingPathComponent("Recovery")),
+            shouldCheckCompatibilityOnLaunch: false, shouldStartArchiveMaintenance: false
+        ))
+        let editor = EditorController(capture: makeCapturedScreenshot(), defaults: defaults, capabilities: app.capabilities)
+        app.documents.editorController = editor
+        let service = AutomationOutputService(port: app.automation,
+            destinationPolicy: .init(restrictsUnattendedOutputToDownloads: false, downloadsDirectory: nil))
+        for format in [AutomationExportFormat.png, .pdf, .sss] {
+            let destination = root.appendingPathComponent("output.\(format.rawValue)")
+            let file = AutomationFileOutput(url: destination, format: format)
+            let output: AutomationOutput = format == .sss ? .saveEditableDocument(file) : .saveFile(file)
+            // A dangling link deterministically passes fileExists yet occupies the final name.
+            let missing = root.appendingPathComponent("missing")
+            try FileManager.default.createSymbolicLink(at: destination, withDestinationURL: missing)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+            do {
+                _ = try await service.write(output)
+                XCTFail("Replaced an occupied destination")
+            } catch let error as AutomationExecutionError {
+                XCTAssertEqual(error.code, .outputFailed)
+            }
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: destination.path), missing.path)
+            XCTAssertNil(app.documents.currentDocumentURL)
+            try FileManager.default.removeItem(at: destination)
+            let saved = try await service.write(output)
+            XCTAssertEqual(saved.first?.url?.path, destination.standardizedFileURL.path)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+            if format == .sss {
+                XCTAssertEqual(app.documents.currentDocumentURL?.path, destination.standardizedFileURL.path)
+                _ = try SSSDocumentPackage.load(from: destination)
+            }
+        }
+    }
+
     func testOutputValidationKeepsEditableRedactionGuardRepresentable() {
         let source = AutomationSource(kind: .commandLine)
         let editableURL = URL(fileURLWithPath: "/tmp/SnipSnipSnip-AutomationContractTests.sss")

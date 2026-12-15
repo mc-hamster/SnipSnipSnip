@@ -60,7 +60,6 @@ protocol DocumentAutomationCoordinatorPort: AnyObject {
         _ kind: String,
         _ sourceName: String?
     ) async -> AutomationResultEnvelope
-    func saveDocument(_ controller: EditorController, to url: URL) async -> Bool
     func floatCurrentEditorReference()
 }
 

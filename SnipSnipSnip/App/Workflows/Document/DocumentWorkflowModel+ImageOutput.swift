@@ -28,11 +28,12 @@ extension DocumentWorkflowModel {
         guard let appReview, editorController === controller, controller?.persistenceRevision == revision, controller?.isPrivateDocument != true,
               !hasCapturePreview else { return }
         let generation = controller?.documentGenerationID
-        appReview.considerRequest { [weak self] in
+        appReview.considerRequest(after: controller == nil ? .backToCapture : .export) { [weak self] in
             guard let self else { return false }
             return self.editorController?.documentGenerationID == generation
                 && self.editorController?.persistenceRevision == revision
                 && self.editorController?.isPrivateDocument != true
+                && self.editorController?.notice == nil
                 && self.editorController?.outputActivity.isExporting != true
                 && self.editorController?.outputActivity.isCopying != true
                 && self.videoEditorController == nil && self.guideEditorController == nil

@@ -179,6 +179,7 @@ nonisolated enum SSSDocumentPackage {
         document: EditableScreenshotDocument,
         previewImage: CGImage,
         to url: URL,
+        overwrite: Bool = true,
         baseImageStorage: BaseImageStorage = .embedded,
         compositionAssetStorage: CompositionAssetStorage = .embedded,
         includeUIMapSearchText: Bool,
@@ -198,7 +199,9 @@ nonisolated enum SSSDocumentPackage {
             }
             persistedDocument.compositionStoredAssets.append(lifted.asset)
         }
-        let temporaryDirectoryURL = files.temporaryDirectory
+        let staging = overwrite ? nil : try OutputStaging.makeDirectory(for: url)
+        defer { if let staging { try? files.removeItem(at: staging) } }
+        let temporaryDirectoryURL = (staging ?? files.temporaryDirectory)
             .appendingPathComponent("\(temporaryDirectoryPrefix)\(UUID().uuidString)", isDirectory: true)
         let previewData = try ImageExporter.pngData(for: previewImage)
         let compositionAssetRecords = try compositionAssetRecords(
@@ -292,7 +295,9 @@ nonisolated enum SSSDocumentPackage {
         // temporary package is never promoted to the destination.
         try files.writeData(manifestData, to: temporaryDirectoryURL.appendingPathComponent(manifestFilename), options: .atomic)
 
-        if files.fileExists(atPath: url.path) {
+        if !overwrite {
+            try OutputStaging.installNewItem(temporaryDirectoryURL, at: url)
+        } else if files.fileExists(atPath: url.path) {
             try files.replaceItemAt(url, withItemAt: temporaryDirectoryURL)
         } else {
             try files.moveItem(at: temporaryDirectoryURL, to: url)
