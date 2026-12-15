@@ -407,10 +407,6 @@ final class AppWorkflowCoordinator: WorkflowOutputSink {
         try await documents.loadAutomationDocument(from: url, interactionPolicy: interactionPolicy)
     }
 
-    func saveDocument(_ controller: EditorController, to url: URL) async -> Bool {
-        await documents?.saveDocument(controller, to: url) ?? false
-    }
-
     func floatCurrentEditorReference() {
         documents?.floatCurrentEditorReference()
     }

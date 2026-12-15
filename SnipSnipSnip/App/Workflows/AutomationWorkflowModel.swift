@@ -44,7 +44,7 @@ protocol DocumentAutomationPort: CompositionAutomationPort {
         request: AutomationRequest
     ) async -> AutomationResultEnvelope
     func requestAutomationEditorPresentation()
-    func saveAutomationDocument(_ controller: EditorController, to url: URL) async -> Bool
+    func saveAutomationDocument(_ controller: EditorController, to url: URL, overwrite: Bool) async throws -> Bool
     func floatAutomationReference()
     func exportCurrentAutomationGuide(_ format: GuideAutomationExportFormat, request: AutomationRequest) async -> AutomationResultEnvelope
 }
@@ -246,8 +246,8 @@ final class AutomationWorkflowModel: AutomationHost, AutomationOutputPort {
         clipboardPort?.markAutomationPasteboardChangeAsHandled()
     }
 
-    func saveAutomationDocument(_ controller: EditorController, to url: URL) async -> Bool {
-        await documentPort?.saveAutomationDocument(controller, to: url) ?? false
+    func saveAutomationDocument(_ controller: EditorController, to url: URL, overwrite: Bool) async throws -> Bool {
+        try await documentPort?.saveAutomationDocument(controller, to: url, overwrite: overwrite) ?? false
     }
 
     func floatAutomationReference() {

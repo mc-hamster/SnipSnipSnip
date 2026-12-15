@@ -48,8 +48,9 @@ final class SettingsSearchTests: XCTestCase {
             XCTAssertEqual(SettingsSearchResult.search("send feedback", capabilities: capabilities).first?.id, "general.feedback")
             let articles = HelpGuideView.categories(for: capabilities, fullscreenDisplayMode: .currentDisplay).flatMap(\.articles)
             let help = try XCTUnwrap(articles.first { $0.id == "get-started" }).important.joined(separator: " ")
-            XCTAssertEqual(help.contains("Rate SnipSnipSnip on the App Store"), offersReviews)
-            XCTAssertTrue(help.contains("Send Feedback"))
+            XCTAssertEqual(help.contains("Rate on the App Store"), offersReviews)
+            XCTAssertTrue(help.contains("Help > Send Feedback"))
+            XCTAssertEqual(help.contains("three days"), offersReviews)
         }
         XCTAssertNil(AppLinks.appStoreReview(for: .init(buildTarget: .selfRelease, enabledCapabilities: [.appStoreReviews])))
     }

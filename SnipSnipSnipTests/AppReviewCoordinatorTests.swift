@@ -5,6 +5,39 @@ import XCTest
 
 @MainActor
 final class AppReviewCoordinatorTests: XCTestCase {
+    func testUpgradeWaitsThreeDaysAcrossLaunchesAndPreservesMilestones() async throws {
+        let fixture = try ReviewFixture()
+        defer { fixture.cleanUp() }
+        let grace: TimeInterval = 3 * 86_400
+        let upgraded = fixture.coordinator(version: "1.2.4")
+        XCTAssertNil(upgraded.considerRequest(after: .export) { true })
+        let early = fixture.coordinator(version: "1.2.4", elapsed: grace - 1)
+        XCTAssertNil(early.considerRequest(after: .backToCapture) { true })
+        let ready = fixture.coordinator(version: "1.2.4", elapsed: grace)
+        await ready.considerRequest(after: .backToCapture) { true }?.value
+        XCTAssertEqual(fixture.historyReads, 0)
+        XCTAssertEqual(fixture.requests.count, 1)
+        XCTAssertEqual(fixture.delays, [.seconds(2)])
+    }
+
+    func testExportLeavesTimeForRevealAndSkipsAnActiveNotice() async throws {
+        let fixture = try ReviewFixture()
+        defer { fixture.cleanUp() }
+        let model = try model(for: .release, defaults: fixture.defaults)
+        let documents = model.documents
+        let coordinator = fixture.coordinator()
+        documents.appReview = coordinator
+        let editor = EditorController(capture: makeCapturedScreenshot(), defaults: fixture.defaults, capabilities: model.capabilities)
+        documents.editorController = editor
+        documents.considerAppReview(expectedEditor: editor, revision: editor.persistenceRevision)
+        editor.showNotice(EditorNotice(message: "Exported", dismissalDelaySeconds: nil))
+        await waitUntil { !fixture.delays.isEmpty }
+        XCTAssertEqual(fixture.delays, [.seconds(EditorNotice.exportDuration + 2)])
+        XCTAssertTrue(fixture.requests.isEmpty)
+        await coordinator.considerRequest(after: .export) { true }?.value
+        XCTAssertEqual(fixture.requests.count, 1)
+    }
+
     func testRestoredProgressWaitsForSuccessfulIdleOpportunityAndPersistsRequest() async throws {
         let fixture = try ReviewFixture()
         defer { fixture.cleanUp() }
@@ -12,24 +45,24 @@ final class AppReviewCoordinatorTests: XCTestCase {
         XCTAssertEqual(fixture.historyReads, 0, "Existing users' history should only be read during the first migration")
 
         fixture.idle = false
-        XCTAssertNil(coordinator.considerRequest { true })
+        XCTAssertNil(coordinator.considerRequest(after: .export) { true })
         fixture.idle = true
-        await coordinator.considerRequest { false }?.value
+        await coordinator.considerRequest(after: .export) { false }?.value
         XCTAssertTrue(fixture.requests.isEmpty)
 
-        let busy = try XCTUnwrap(coordinator.considerRequest { true })
+        let busy = try XCTUnwrap(coordinator.considerRequest(after: .export) { true })
         fixture.idle = false
         await busy.value
         XCTAssertTrue(fixture.requests.isEmpty)
 
         fixture.idle = true
-        let first = try XCTUnwrap(coordinator.considerRequest { true })
-        let second = try XCTUnwrap(coordinator.considerRequest { true })
+        let first = try XCTUnwrap(coordinator.considerRequest(after: .export) { true })
+        let second = try XCTUnwrap(coordinator.considerRequest(after: .export) { true })
         await first.value
         await second.value
         XCTAssertEqual(fixture.requests.count, 1)
         XCTAssertTrue(fixture.requests.first === fixture.window.contentViewController)
-        XCTAssertNil(fixture.coordinator().considerRequest { true })
+        XCTAssertNil(fixture.coordinator().considerRequest(after: .export) { true })
     }
 
     func testLosingMainWindowOrApplicationFocusCancelsWithoutUsingCooldown() async throws {
@@ -40,17 +73,17 @@ final class AppReviewCoordinatorTests: XCTestCase {
             (NSWindow.didResignKeyNotification, fixture.window),
             (NSApplication.didResignActiveNotification, NSApp)
         ] {
-            let request = try XCTUnwrap(coordinator.considerRequest { true })
+            let request = try XCTUnwrap(coordinator.considerRequest(after: .export) { true })
             NotificationCenter.default.post(name: name, object: source)
             await request.value
             XCTAssertTrue(fixture.requests.isEmpty)
         }
-        let switched = try XCTUnwrap(coordinator.considerRequest { true })
+        let switched = try XCTUnwrap(coordinator.considerRequest(after: .export) { true })
         fixture.activeWindow = nil
         await switched.value
         XCTAssertTrue(fixture.requests.isEmpty)
         fixture.activeWindow = fixture.window
-        await coordinator.considerRequest { true }?.value
+        await coordinator.considerRequest(after: .export) { true }?.value
         XCTAssertEqual(fixture.requests.count, 1)
     }
 
@@ -62,12 +95,12 @@ final class AppReviewCoordinatorTests: XCTestCase {
         model.documents.appReview = coordinator
         var opened: [URL] = []
         model.documents.openAppStoreReviewPage { url in opened.append(url); return false }
-        let pending = try XCTUnwrap(coordinator.considerRequest { true })
+        let pending = try XCTUnwrap(coordinator.considerRequest(after: .export) { true })
         model.documents.openAppStoreReviewPage { url in opened.append(url); return true }
         await pending.value
         XCTAssertEqual(opened.count, 2)
         XCTAssertTrue(fixture.requests.isEmpty)
-        XCTAssertNil(fixture.coordinator().considerRequest { true })
+        XCTAssertNil(fixture.coordinator().considerRequest(after: .export) { true })
     }
 
     func testBuildCompositionOnlyInitializesReviewProgressForTheShippingStoreTarget() throws {
@@ -136,7 +169,7 @@ private final class OpportunityRecorder: AppReviewRequesting {
     var check: (@MainActor () -> Bool)?
     func recordCapture(at date: Date) {}
     func didOpenReviewPage() {}
-    func considerRequest(whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>? {
+    func considerRequest(after opportunity: AppReviewOpportunity, whenIdle: @escaping @MainActor () -> Bool) -> Task<Void, Never>? {
         check = whenIdle
         return nil
     }
@@ -152,6 +185,7 @@ private final class ReviewFixture {
     var historyReads = 0
     var requests: [NSViewController] = []
     var idle = true
+    var delays: [Duration] = []
 
     init() throws {
         defaults = makeDefaults(named: name)
@@ -163,12 +197,14 @@ private final class ReviewFixture {
         let start = date.addingTimeInterval(-10 * 86_400)
         var progress = AppReviewProgress(history: [], now: start)
         for index in 0..<20 { progress.recordCapture(at: start.addingTimeInterval(Double(index % 3) * 86_400)) }
+        progress.beginVersion("1.2.3", at: start)
         defaults.set(try JSONEncoder().encode(progress), forKey: "appReviewProgress")
     }
 
-    func coordinator() -> AppReviewCoordinator {
-        AppReviewCoordinator(defaults: defaults, history: readHistory(), clock: TestClock(date: date), version: "1.2.2",
-            currentWindow: { self.activeWindow }, pause: {}, requestReview: { self.requests.append($0) }, isIdle: { self.idle })
+    func coordinator(version: String = "1.2.3", elapsed: TimeInterval = 0) -> AppReviewCoordinator {
+        AppReviewCoordinator(defaults: defaults, history: readHistory(), clock: TestClock(date: date.addingTimeInterval(elapsed)), version: version,
+            currentWindow: { self.activeWindow }, pause: { self.delays.append($0) },
+            requestReview: { self.requests.append($0) }, isIdle: { self.idle })
     }
 
     private func readHistory() -> [DocumentHistoryEntry] {

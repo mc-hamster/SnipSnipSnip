@@ -44,6 +44,26 @@ final class ImageExportFileWriterTests: XCTestCase {
         )
     }
 
+    func testConcurrentWriterKeepsItsFileUnlessOverwriteWasExplicit() throws {
+        let directory = try makeDestinationDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("result.png")
+        let original = Data("concurrent writer".utf8)
+        let exported = Data("new export".utf8)
+        var staged: URL?
+        XCTAssertThrowsError(try ImageExportFileWriter.write(to: destination, overwrite: false) { url in
+            staged = url
+            try exported.write(to: url)
+            try original.write(to: destination)
+        }) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileWriteFileExists)
+        }
+        XCTAssertEqual(try Data(contentsOf: destination), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(staged).path))
+        try ImageExportFileWriter.write(to: destination, overwrite: true) { try exported.write(to: $0) }
+        XCTAssertEqual(try Data(contentsOf: destination), exported)
+    }
+
     func testPDFPageMatchesImageSize() async throws {
         let directory = try makeDestinationDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

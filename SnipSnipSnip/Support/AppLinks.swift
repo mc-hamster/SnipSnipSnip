@@ -10,7 +10,7 @@ nonisolated enum AppLinks {
 #if APP_STORE_BUILD || DEBUG
         guard capabilities.buildTarget == .release, capabilities.isEnabled(.appStoreReviews) else { return nil }
         return AppStoreReviewLink(
-            title: String(localized: "Rate SnipSnipSnip on the App Store"),
+            title: String(localized: "Rate on the App Store"),
             url: URL(string: "https://apps.apple.com/app/id6761775175?action=write-review")!
         )
 #else

@@ -36,6 +36,11 @@ part of this filename parity matrix.
 
 Procedures 11 and 12 can select eligible app dialogs, floating panels, and utility windows, including untitled panels. Procedure 13 can repeat a selected panel, and saved-window presets can retain it. Menus, desktop surfaces, and system overlays remain excluded. Frontmost-window procedures 08 and 27 continue selecting ordinary windows. The existing command and result contracts are unchanged.
 
+File-output samples 05, 07, 10, 14, 15, 16, and 26 explicitly allow replacement.
+To preserve an existing file, omit `--overwrite` in the CLI, set `overwrite:false`
+in AppleScript, or omit `overwrite=true` from the export URL. A name collision
+even during rendering returns `outputFailed` and preserves the other file.
+
 Current procedure matrix:
 
 | Basename | CLI | AppleScript | URL |

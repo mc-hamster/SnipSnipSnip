@@ -341,6 +341,7 @@ nonisolated enum CompositionOutputExporter {
         _ input: CompositionOutputInput,
         format: CompositionOutputFormat,
         to destination: URL,
+        overwrite: Bool = true,
         imageOptions: ImageExportOptions = .default,
         stillOutputSize: ScreenshotOutputSize = .original,
         maximumOutputDimension: Int? = nil,
@@ -354,6 +355,7 @@ nonisolated enum CompositionOutputExporter {
                 input,
                 format: format,
                 to: destination,
+                overwrite: overwrite,
                 imageOptions: imageOptions,
                 stillOutputSize: stillOutputSize,
                 maximumOutputDimension: maximumOutputDimension,
@@ -367,6 +369,7 @@ nonisolated enum CompositionOutputExporter {
         _ input: CompositionOutputInput,
         format: CompositionOutputFormat,
         to destination: URL,
+        overwrite: Bool,
         imageOptions: ImageExportOptions,
         stillOutputSize: ScreenshotOutputSize,
         maximumOutputDimension: Int?,
@@ -398,7 +401,7 @@ nonisolated enum CompositionOutputExporter {
                 maximumOutputDimension: maximumOutputDimension
             )
             let image = try stillOutputSize.resized(rendered.image)
-            try await atomicFileAsync(destination) { temporaryURL in
+            try await ImageExportFileWriter.write(to: destination, overwrite: overwrite) { temporaryURL in
                 let imageFormat: ImageExportFormat = format == .png ? .png : .jpeg
                 try await ImageExporter.write(
                     image,
@@ -419,7 +422,7 @@ nonisolated enum CompositionOutputExporter {
 
         case .pdf:
             var summary: PDFRenderSummary?
-            try atomicFile(destination) { temporaryURL in
+            try ImageExportFileWriter.write(to: destination, overwrite: overwrite) { temporaryURL in
                 summary = try writePDF(
                     resolvedInput,
                     maximumOutputDimension: maximumOutputDimension,
@@ -441,7 +444,7 @@ nonisolated enum CompositionOutputExporter {
 
         case .gif, .apng:
             let animation = try renderedBlinkAnimation(input, format: format)
-            try atomicFile(destination) { temporaryURL in
+            try ImageExportFileWriter.write(to: destination, overwrite: overwrite) { temporaryURL in
                 try writeAnimatedImage(
                     animation.frames,
                     loops: animation.loops,
@@ -460,7 +463,7 @@ nonisolated enum CompositionOutputExporter {
 
         case .mp4:
             let animation = try renderedBlinkAnimation(input, format: format)
-            try await atomicFileAsync(destination) { temporaryURL in
+            try await ImageExportFileWriter.write(to: destination, overwrite: overwrite) { temporaryURL in
                 try await writeMP4(animation.frames, to: temporaryURL)
             }
             return result(
@@ -481,7 +484,7 @@ nonisolated enum CompositionOutputExporter {
                 )
             )
             let document = try renderedHTMLDocument(resolvedInput)
-            try await atomicFileAsync(destination) { temporaryURL in
+            try await ImageExportFileWriter.write(to: destination, overwrite: overwrite) { temporaryURL in
                 try await CompositionHTMLExporter.write(
                     document,
                     to: temporaryURL,
@@ -1587,19 +1590,5 @@ nonisolated enum CompositionOutputExporter {
             wasScaledToAnimatedLimit: wasScaled,
             wasScaledToRasterSafetyLimit: wasSafetyScaled
         )
-    }
-
-    private static func atomicFile(
-        _ destination: URL,
-        operation: (URL) throws -> Void
-    ) throws {
-        try ImageExportFileWriter.write(to: destination, encode: operation)
-    }
-
-    private static func atomicFileAsync(
-        _ destination: URL,
-        operation: (URL) async throws -> Void
-    ) async throws {
-        try await ImageExportFileWriter.write(to: destination, encode: operation)
     }
 }

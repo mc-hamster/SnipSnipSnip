@@ -148,7 +148,7 @@ protocol AutomationOutputPort: AnyObject {
 
     func requestAutomationEditorPresentation()
     func markAutomationPasteboardChangeAsHandled()
-    func saveAutomationDocument(_ controller: EditorController, to url: URL) async -> Bool
+    func saveAutomationDocument(_ controller: EditorController, to url: URL, overwrite: Bool) async throws -> Bool
     func floatAutomationReference()
 }
 
@@ -254,6 +254,7 @@ final class AutomationOutputService {
                             controller: controller
                         ),
                         to: url,
+                        overwrite: file.overwrite,
                         imageOptions: port.automationImageExportOptions
                     )
                 }
@@ -300,7 +301,7 @@ final class AutomationOutputService {
                 ShortcutsAutomationLog.logger.info(
                     "output.write saveEditable invoking document save url=\(url.path, privacy: .private)"
                 )
-                guard await port.saveAutomationDocument(controller, to: url) else {
+                guard try await port.saveAutomationDocument(controller, to: url, overwrite: file.overwrite) else {
                     throw AutomationExecutionError(code: .outputFailed, message: "The editable document could not be saved.")
                 }
             }
@@ -342,7 +343,11 @@ final class AutomationOutputService {
             "output.writeFile creating directory url=\(url.deletingLastPathComponent().path, privacy: .private)"
         )
         try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try await operation()
+        do {
+            try await operation()
+        } catch CocoaError.fileWriteFileExists where !overwrite {
+            throw AutomationExecutionError(code: .outputFailed, message: "Output file already exists. Pass overwrite to replace it.")
+        }
         ShortcutsAutomationLog.logger.info(
             "output.writeFile postflight url=\(url.path, privacy: .private) existsAfter=\(self.files.fileExists(atPath: url.path), privacy: .public)"
         )

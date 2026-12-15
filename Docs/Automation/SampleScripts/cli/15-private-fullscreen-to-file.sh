@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# This sample allows replacement. Omit --overwrite to preserve a file created during export.
 
 # The Private screenshot stays open. Save or discard it before the next unattended new capture.
 

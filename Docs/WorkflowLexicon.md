@@ -534,7 +534,7 @@ mean Private.
 
 ## Ratings and feedback
 
-**Support SnipSnipSnip** is the feedback section in Settings > General. The public Mac App Store edition offers **Rate SnipSnipSnip on the App Store** in Settings and Help. It opens the App Store review page. Automatic requests use the native macOS rating sheet after a completed workflow. **Send Feedback** opens the developer contact page in every edition.
+**Support SnipSnipSnip** is the feedback section in Settings > General. The public Mac App Store edition offers **Rate on the App Store** in Settings and Help. It opens the App Store review page. Automatic requests use the native macOS rating sheet after a quiet pause following Export or Back to Capture. Allow at least three days after first opening each version and keep Reveal in Finder available for its full duration. **Send Feedback** opens the developer contact page from Help and Settings > General in every edition.
 
 ## Development app identity
 

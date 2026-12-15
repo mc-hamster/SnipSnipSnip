@@ -2590,7 +2590,7 @@ final class EditorController: ObservableObject {
                         localized: "Exported \(format.label) to \(url.lastPathComponent)."
                     ),
                     action: .reveal(url),
-                    dismissalDelaySeconds: 6
+                    dismissalDelaySeconds: EditorNotice.exportDuration
                 ))
             } catch {
                 let needsPNG: Bool

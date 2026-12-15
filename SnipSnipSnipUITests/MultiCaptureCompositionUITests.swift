@@ -92,6 +92,16 @@ final class MultiCaptureCompositionUITests: XCTestCase {
         }
     }
 
+    func testHelpOffersFeedbackWithoutADevelopmentReviewLink() {
+        let help = app.menuBars.menuBarItems["Help"]
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+        help.click()
+        defer { app.typeKey(.escape, modifierFlags: []) }
+        XCTAssertTrue(help.menuItems["Send Feedback"].waitForExistence(timeout: 3))
+        XCTAssertTrue(help.menuItems["Support"].exists)
+        XCTAssertFalse(help.menuItems["Rate on the App Store"].exists)
+    }
+
     func testAddCaptureEntersAutoLayout() {
         verifyDeterministicLaunchAndPromote(to: .collection)
     }

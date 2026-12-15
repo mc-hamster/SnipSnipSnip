@@ -541,7 +541,11 @@ CLI best practices:
 
 - Prefer `presets run` over hard-coded region coordinates.
 - Use `--json` for scripts and parse `status`, `outputs`, and `error.code`.
-- Use unique output paths or `--overwrite` explicitly.
+- Use unique output paths or `--overwrite` explicitly. For rendered files and editable
+  `.sss` packages, the default is an exclusive rename on the destination volume.
+  A collision at preflight or during the final rename returns `outputFailed`. Leave
+  the competing item intact, do not reveal it, and do not mark the document saved.
+  Fail safely when the volume cannot install an item exclusively.
 - In the sandboxed App Store build, keep unattended file output inside
   Downloads. Interactive save panels may grant access elsewhere, while the
   direct-download Pro build can use other writable absolute paths.

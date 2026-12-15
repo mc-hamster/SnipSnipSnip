@@ -327,7 +327,11 @@ Supported flags:
 - `--output PATH`: save to a file path.
 - `--format png|jpeg|pdf|sss|gif|apng|mp4|html`: choose rendered, animated,
   video, interactive, or editable output.
-- `--overwrite`: replace an existing output file.
+- `--overwrite` allows replacement of a rendered file or editable `.sss` package.
+  Without this option, a name collision returns `outputFailed` even if another
+  writer creates the destination during export. The other item stays intact.
+  Choose a new path or explicitly allow replacement. The same rule applies to
+  AppleScript, Shortcuts, and supported URL exports.
 - `--private`: request Private Capture behavior, including repeat-last.
 - `--delay 0|3|5|10`, `--include-cursor`, and `--ui-map`: explicit capture options. UI Map remains Pro-only.
 - `--reveal`: reveal a successful file output in Finder; requires `--output`.

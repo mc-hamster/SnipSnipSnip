@@ -56,6 +56,7 @@ extension EditorController {
         format: CompositionOutputFormat,
         appearance: ScreenshotOutputAppearance,
         to destination: URL,
+        overwrite: Bool = true,
         imageOptions: ImageExportOptions = .default
     ) async throws -> CompositionOutputResult {
         let input = try compositionOutputInput(appearance: appearance)
@@ -72,6 +73,7 @@ extension EditorController {
             input,
             format: format,
             to: destination,
+            overwrite: overwrite,
             imageOptions: imageOptions
         )
     }

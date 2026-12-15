@@ -106,8 +106,8 @@ extension DocumentWorkflowModel {
         dependencies.lifecycle.requestMainWindowPresentation()
     }
 
-    func saveAutomationDocument(_ controller: EditorController, to url: URL) async -> Bool {
-        await automationCoordinator?.saveDocument(controller, to: url) ?? false
+    func saveAutomationDocument(_ controller: EditorController, to url: URL, overwrite: Bool) async throws -> Bool {
+        try await writeScreenshot(controller, to: url, overwrite: overwrite)
     }
 
     func floatAutomationReference() {
